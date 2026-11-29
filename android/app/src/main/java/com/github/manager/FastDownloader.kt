@@ -461,8 +461,10 @@ object FastDownloader {
         }
         
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            // 重名追加后缀，避免与 Downloads 既有记录冲突触发 files._data 唯一约束 (2067)
+            val safeName = FileUtils.resolveFileName(fileName, MediaStoreDownloads.existingNames(resolver))
             val contentValues = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                put(MediaStore.MediaColumns.DISPLAY_NAME, safeName)
                 put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
                 put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
             }
