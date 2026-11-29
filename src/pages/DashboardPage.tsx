@@ -36,7 +36,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { useAuth } from '@/contexts/AuthContext';
 import { useNowTick } from '@/hooks/use-now-tick';
-import { getUserRepos, getUserEvents, formatRelativeTime, formatNumber, getLanguageColor, getStarredCount, getRepo, getWorkflowRuns } from '@/services/github';
+import { getUserRepos, getCommits, formatRelativeTime, formatNumber, getLanguageColor, getStarredCount, getRepo, getWorkflowRuns } from '@/services/github';
 import { gqlGetContributions, gqlGetPinnedRepos } from '@/services/github-graphql';
 import type { GitHubRepo, GitHubEvent, ContributionCalendar, GQL_PinnedRepo } from '@/types/types';
 import { toast } from 'sonner';
@@ -490,12 +490,50 @@ export default function DashboardPage() {
     const loadData = async (): Promise<{ repos: GitHubRepo[]; events: GitHubEvent[] }> => {
       if (!silent) setLoading(true);
       try {
-        const [reposResult, eventsResult] = await Promise.all([
-          getUserRepos({ sort: 'pushed', per_page: 6, type: 'owner' }, { fresh }),
-          getUserEvents(user?.login, 1, { fresh }),
-        ]);
+        const reposResult = await getUserRepos({ sort: 'pushed', per_page: 6, type: 'owner' }, { fresh });
         const repos = reposResult.data;
-        const events = [...eventsResult]
+
+        // 最近活动弃用 /users/events 公开事件流（新 push 常延迟或缺失），
+        // 改为按各仓库最新提交聚合，与提交历史同源 commits 端点，保证时间及时跟进。
+        const aggregated = await Promise.all(
+          repos.map(async (repo): Promise<GitHubEvent | null> => {
+            const [owner, name] = repo.full_name.split('/');
+            if (!owner || !name) return null;
+            const branch = repo.default_branch || 'main';
+            try {
+              const commitRes = await getCommits(owner, name, { per_page: 1 }, { fresh });
+              const head = commitRes.data[0];
+              if (!head) return null;
+              return {
+                id: `push:${repo.full_name}:${head.sha}`,
+                type: 'PushEvent',
+                actor: { login: repo.owner.login, avatar_url: '' },
+                repo: { name: repo.full_name, url: repo.html_url },
+                payload: {
+                  ref: `refs/heads/${branch}`,
+                  commits: [],
+                  size: 0,
+                  distinct_size: 0,
+                  head: head.sha,
+                },
+                created_at: head.commit.committer.date || head.commit.author.date,
+              };
+            } catch {
+              // 单仓库提交拉取失败：退回仓库 pushed_at 兜底，避免活动区缺条目。
+              if (!repo.pushed_at) return null;
+              return {
+                id: `push:${repo.full_name}`,
+                type: 'PushEvent',
+                actor: { login: repo.owner.login, avatar_url: '' },
+                repo: { name: repo.full_name, url: repo.html_url },
+                payload: { ref: `refs/heads/${branch}`, commits: [], size: 0, distinct_size: 0 },
+                created_at: repo.pushed_at,
+              };
+            }
+          })
+        );
+        const events = aggregated
+          .filter((e): e is GitHubEvent => e !== null)
           .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
           .slice(0, 15);
         setRepos(repos);
@@ -708,8 +746,10 @@ export default function DashboardPage() {
     const repoName = event.repo.name;
     const p = event.payload as { number?: number };
     switch (event.type) {
-      case 'PushEvent':
-        return `/repos/${repoName}/commits`;
+      case 'PushEvent': {
+        const head = (event.payload as { head?: string }).head;
+        return head ? `/repos/${repoName}/commits/${head}` : `/repos/${repoName}/commits`;
+      }
       case 'PullRequestEvent':
         return p.number ? `/repos/${repoName}/pulls/${p.number}` : `/repos/${repoName}/pulls`;
       case 'IssuesEvent':
