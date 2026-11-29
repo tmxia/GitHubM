@@ -219,8 +219,10 @@ const ReleaseItem = memo(function ReleaseItem({
 
   return (
     <div className={cn(
-      "rounded-xl overflow-hidden transition-colors bg-card border",
-      cardOpen ? "border-primary/20" : "border-border"
+      "rounded-xl overflow-hidden transition-colors border",
+      cardOpen
+        ? "border-primary/20 bg-secondary/10"
+        : "border-border bg-card"
     )}>
       {/* 头部：版本 + 名称 + 时间/产物（点击整行折叠/展开） */}
       <button
