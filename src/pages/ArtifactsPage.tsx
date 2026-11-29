@@ -228,7 +228,7 @@ const ReleaseItem = memo(function ReleaseItem({
         onClick={() => handleCardOpenChange(!cardOpen)}
         className={cn(
           "w-full flex items-start justify-between gap-3 px-4 pt-3.5 pb-3 hover:bg-secondary/40 transition-colors text-left",
-          cardOpen && "bg-background border-b border-border/60"
+          cardOpen && "bg-background border-b border-border"
         )}
       >
         <div className="flex-1 min-w-0">
