@@ -24,12 +24,15 @@ import {
   deleteNotification,
   formatRelativeTime,
   getToken,
+  clearApiCache,
 } from '@/services/github';
 import type { GitHubNotification } from '@/types/types';
 import { toast } from 'sonner';
+import { pageCache } from '@/lib/page-cache';
 import { notificationDestination } from '@/lib/notificationLink';
 import { publishNotificationUnread, subscribeNotificationUnread } from '@/lib/notificationBadge';
 import i18n from '@/i18n';
+import PullToRefresh from '@/components/common/PullToRefresh';
 
 type InboxFilter = 'unread' | 'all' | 'done';
 type NotificationAction = { type: 'all' } | { type: 'read' | 'done'; id: string };
@@ -72,7 +75,20 @@ export default function NotificationsPage() {
   const batchCheck = useRef<AbortController | null>(null);
   const mounted = useRef(false);
 
-  const loadNotifications = useCallback(async (page = 1) => {
+  const loadNotifications = useCallback(async (page = 1, force = false) => {
+    if (force) { clearApiCache(); pageCache.invalidate('notifications:'); }
+    const cacheKey = `notifications:${filter}`;
+    if (page === 1 && !force) {
+      const cached = pageCache.get<{ notifications: GitHubNotification[]; hasNextPage: boolean }>(cacheKey);
+      if (cached) {
+        request.current?.abort();
+        request.current = null;
+        setInbox({ filter, page: 1, notifications: cached.notifications, hasNextPage: cached.hasNextPage });
+        setLoadingPage(null);
+        setLoadError(null);
+        return;
+      }
+    }
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
@@ -90,6 +106,7 @@ export default function NotificationsPage() {
         for (const item of data) items.set(item.id, item);
         return { filter, page, notifications: [...items.values()], hasNextPage };
       });
+      if (page === 1) pageCache.set(cacheKey, { notifications: data, hasNextPage }, 2 * 60 * 1000);
       if (filter !== 'done') {
         const unread = data.some(item => item.unread);
         if (unread || (page === 1 && (filter === 'unread' || !hasNextPage))) publishNotificationUnread(unread);
@@ -115,7 +132,7 @@ export default function NotificationsPage() {
   useEffect(() => {
     void loadNotifications();
     const unsubscribe = subscribeNotificationUnread(hasUnread => {
-      if (hasUnread === null && !activeAction.current) void loadNotifications();
+      if (hasUnread === null && !activeAction.current) void loadNotifications(1, true);
     });
     return () => {
       unsubscribe();
@@ -176,7 +193,7 @@ export default function NotificationsPage() {
       }
       // Invalidate both the badge and any notification page re-opened while this action was in flight.
       publishNotificationUnread(null);
-      if (mounted.current) await loadNotifications();
+      if (mounted.current) await loadNotifications(1, true);
     } catch (error) {
       if (getToken() !== token) return;
       toast.error(i18n.t(change.type === 'done' ? '标为完成失败' : '标记失败'), {
@@ -187,6 +204,10 @@ export default function NotificationsPage() {
       if (mounted.current) setAction(null);
     }
   };
+
+  const handleRefresh = useCallback(async () => {
+    await loadNotifications(1, true);
+  }, [loadNotifications]);
 
   const getNotificationIcon = (type: string) => {
     switch (type) {
@@ -227,6 +248,7 @@ export default function NotificationsPage() {
   const showMarkAll = filter !== 'done' && (unreadCount > 0 || (filter === 'all' && current?.hasNextPage));
 
   return (
+    <PullToRefresh onRefresh={handleRefresh}>
     <div className="p-4 md:p-6 space-y-4 max-w-4xl mx-auto">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
@@ -235,7 +257,7 @@ export default function NotificationsPage() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="ghost" size="sm" disabled={busy || loading}
-            className="text-muted-foreground" onClick={() => void loadNotifications()}>
+            className="text-muted-foreground" onClick={() => void loadNotifications(1, true)}>
             <RefreshCw aria-hidden="true" className={loadingPage === 1 ? 'animate-spin' : undefined} />
             {i18n.t('刷新')}
           </Button>
@@ -358,5 +380,6 @@ export default function NotificationsPage() {
         </div>
       )}
     </div>
+    </PullToRefresh>
   );
 }
