@@ -1,7 +1,10 @@
 
+import { useCallback, useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { getCurrentRepo } from '@/lib/repo-tracker';
 import { toast } from 'sonner';
+import { ssGet, ssSet, ssRemove } from '@/lib/storage';
+import { saveListScroll, clearListScroll, readListScroll } from '@/lib/scrollRestore';
 import { AI_ENABLED } from "@/config/features";
 import {
   Home,
@@ -105,6 +108,52 @@ const repoIcons: Record<string, LucideIcon> = {
 
 export default function MorePage() {
   const navigate = useNavigate();
+  const MORE_SCROLL_KEY = 'more:scroll';
+  const MORE_RETURNING_KEY = 'more_is_returning';
+  const restoredRef = useRef(false);
+
+  const rememberScroll = useCallback(() => {
+    ssSet(MORE_RETURNING_KEY, '1');
+    saveListScroll(MORE_SCROLL_KEY);
+  }, []);
+
+  useEffect(() => {
+    if (restoredRef.current) return;
+    restoredRef.current = true;
+
+    const isReturning = ssGet(MORE_RETURNING_KEY) === '1';
+    if (!isReturning) {
+      window.scrollTo(0, 0);
+      clearListScroll(MORE_SCROLL_KEY);
+      return;
+    }
+
+    ssRemove(MORE_RETURNING_KEY);
+    const y = readListScroll(MORE_SCROLL_KEY);
+    if (y <= 0) return;
+
+    let attempts = 0;
+    const tryScroll = () => {
+      window.scrollTo(0, y);
+      document.documentElement.scrollTop = y;
+      document.body.scrollTop = y;
+      const actual = window.scrollY || document.documentElement.scrollTop || document.body.scrollTop || 0;
+      if (Math.abs(actual - y) <= 2 || attempts >= 120) {
+        clearListScroll(MORE_SCROLL_KEY);
+      } else {
+        attempts++;
+        setTimeout(tryScroll, 30);
+      }
+    };
+    let frames = 0;
+    const raf = () => {
+      frames++;
+      if (frames >= 2) tryScroll();
+      else requestAnimationFrame(raf);
+    };
+    requestAnimationFrame(raf);
+  }, []);
+
   return (
     <div className="p-4 md:p-6 max-w-6xl mx-auto space-y-6">
       <div>
@@ -124,6 +173,7 @@ export default function MorePage() {
               <Link
                 key={f.path}
                 to={f.path}
+                onClick={rememberScroll}
                 className="group bg-card border border-border rounded-xl p-4 hover:border-primary/50
                            hover:shadow-sm transition-colors flex flex-col gap-2"
               >
@@ -155,6 +205,7 @@ export default function MorePage() {
                         type="button"
                         key={f.label}
                         onClick={() => {
+                          rememberScroll();
                           const currentRepo = getCurrentRepo();
                           if (currentRepo) {
                             

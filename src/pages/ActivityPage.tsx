@@ -34,8 +34,9 @@ function getEventDescription(event: GitHubEvent): string {
   const repo = event.repo.name;
   switch (event.type) {
     case 'PushEvent': {
-      const payload = event.payload as { commits?: unknown[] };
-      return `推送了 ${payload.commits?.length || 0} 个提交到 ${repo}`;
+      const payload = event.payload as { size?: number; commits?: unknown[] };
+      const count = typeof payload.size === 'number' ? payload.size : payload.commits?.length ?? 0;
+      return `推送了 ${count} 个提交到 ${repo}`;
     }
     case 'CreateEvent': {
       const payload = event.payload as { ref_type?: string; ref?: string; description?: string };
@@ -113,8 +114,15 @@ export default function ActivityPage() {
           ? `/repos/${repoName}/pulls/${pr.number}`
           : `/repos/${repoName}/pulls`;
       }
-      case 'PushEvent':
-        return `/repos/${repoName}/commits/${repoName.split('/')[1]}`;
+      case 'PushEvent': {
+        const push = payload as { head?: string | null; commits?: { sha?: string }[] };
+        const headSha = push.head ? String(push.head) : '';
+        const firstSha = push.commits?.[0]?.sha ? String(push.commits[0].sha) : '';
+        const sha = headSha || firstSha;
+        return sha.length >= 7
+          ? `/repos/${repoName}/commits/${sha}`
+          : `/repos/${repoName}/commits`;
+      }
       case 'ReleaseEvent':
         return `/repos/${repoName}/artifacts`;
       case 'CreateEvent':
