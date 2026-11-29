@@ -9,7 +9,6 @@ import {
   AlertCircle,
   CheckCircle2,
   Package,
-  RefreshCw,
   Loader2,
   Check,
   ExternalLink,
@@ -256,11 +255,6 @@ export default function NotificationsPage() {
           {unreadCount > 0 && <Badge className="bg-primary text-primary-foreground text-xs">{unreadCount}</Badge>}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="ghost" size="sm" disabled={busy || loading}
-            className="text-muted-foreground" onClick={() => void loadNotifications(1, true)}>
-            <RefreshCw aria-hidden="true" className={loadingPage === 1 ? 'animate-spin' : undefined} />
-            {i18n.t('刷新')}
-          </Button>
           {showMarkAll && (
             <Button variant="outline" size="sm" disabled={busy || loading}
               onClick={() => void updateInbox({ type: 'all' })}>
