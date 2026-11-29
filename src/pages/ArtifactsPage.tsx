@@ -252,7 +252,7 @@ const ReleaseItem = memo(function ReleaseItem({
       {/* 操作行：分享 + 删除（仅有权限者可见删除） */}
       <div className={cn(
         "flex items-center justify-end gap-5 px-4 py-2.5",
-        cardOpen ? "bg-background" : "border-t border-border/60"
+        cardOpen ? "bg-background rounded-b-xl" : "border-t border-border/60"
       )}>
         <a
           href={release.html_url}
