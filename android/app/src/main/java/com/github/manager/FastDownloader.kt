@@ -4,7 +4,6 @@ import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
-import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -461,15 +460,12 @@ object FastDownloader {
         }
         
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            // 重名追加后缀，避免与 Downloads 既有记录冲突触发 files._data 唯一约束 (2067)
-            val safeName = FileUtils.resolveFileName(fileName, MediaStoreDownloads.existingNames(resolver))
-            val contentValues = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, safeName)
-                put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+            // 重名追加后缀；insert 撞 files._data 唯一约束(2067)时由共享函数换名自愈重试
+            val (_, uri) = MediaStoreDownloads.insertWithConflictRetry(
+                resolver, fileName, mimeType
+            ) {
                 put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
             }
-            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, contentValues)
-                ?: throw Exception("无法创建 MediaStore 记录")
             resolver.openOutputStream(uri)?.use { output ->
                 FileInputStream(source).use { input ->
                     input.copyTo(output)

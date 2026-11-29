@@ -733,19 +733,15 @@ class MainActivity : AppCompatActivity() {
     private fun saveToMediaStore(bytes: ByteArray, fileName: String, mimeType: String): String {
         val effectiveMime = FileUtils.normalizeMimeType(mimeType)
         val resolver = contentResolver
-        // 重名追加后缀，避免与 Downloads 既有记录冲突触发 files._data 唯一约束 (2067)
-        val safeName = FileUtils.resolveFileName(fileName, MediaStoreDownloads.existingNames(resolver))
-        val cv = ContentValues().apply {
-            put(MediaStore.Downloads.DISPLAY_NAME, safeName)
-            put(MediaStore.Downloads.MIME_TYPE, effectiveMime)
+        // 重名追加后缀；insert 撞 files._data 唯一约束(2067)时换名自愈重试
+        val (safeName, uri) = MediaStoreDownloads.insertWithConflictRetry(
+            resolver, fileName, effectiveMime
+        ) {
             put(MediaStore.Downloads.IS_PENDING, 1)
         }
-        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv)
-            ?: throw IOException("无法在 MediaStore 创建下载记录")
         resolver.openOutputStream(uri)?.use { it.write(bytes) }
-        cv.clear()
-        cv.put(MediaStore.Downloads.IS_PENDING, 0)
-        resolver.update(uri, cv, null, null)
+        val visible = ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }
+        resolver.update(uri, visible, null, null)
         return safeName
     }
 
