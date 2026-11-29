@@ -7,6 +7,7 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/contexts/AuthContext';
+import { useNowTick } from '@/hooks/use-now-tick';
 import { getUserEvents, formatRelativeTime } from '@/services/github';
 import type { GitHubEvent } from '@/types/types';
 import { toast } from 'sonner';
@@ -85,6 +86,8 @@ export default function ActivityPage() {
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
   const [loadingMore, setLoadingMore] = useState(false);
+  // 相对时间定时重算，避免停留在进入页面那一刻的文案。
+  useNowTick();
 
   const getEventRoute = (event: GitHubEvent): string => {
     const repoName = event.repo.name;

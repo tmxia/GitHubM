@@ -35,6 +35,7 @@ import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { useAuth } from '@/contexts/AuthContext';
+import { useNowTick } from '@/hooks/use-now-tick';
 import { getUserRepos, getUserEvents, formatRelativeTime, formatNumber, getLanguageColor, getStarredCount, getRepo, getWorkflowRuns } from '@/services/github';
 import { gqlGetContributions, gqlGetPinnedRepos } from '@/services/github-graphql';
 import type { GitHubRepo, GitHubEvent, ContributionCalendar, GQL_PinnedRepo } from '@/types/types';
@@ -303,12 +304,9 @@ export default function DashboardPage() {
   const [showStats, setShowStats] = useState(() => getFeatureFlag(FEATURE_FLAGS.dashboardStats));
   const [cardOrder, setCardOrder] = useState<DashboardCardId[]>(() => getDashboardCardOrder());
   const [repoLimit, setRepoLimit] = useState(() => getDashboardRepoLimit());
-  const [nowTick, setNowTick] = useState(Date.now());
   const [feedRefreshTrigger, setFeedRefreshTrigger] = useState(0);
-  useEffect(() => {
-    const t = setInterval(() => setNowTick(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, []);
+  // 相对时间定时重算：后台不 tick，回前台补一次；间隔 30s 适配分钟/小时粒度。
+  useNowTick(30_000);
   const [feedLimit, setFeedLimit] = useState(() => getDashboardFeedLimit());
   const [activityLimit, setActivityLimit] = useState(() => getDashboardActivityLimit());
   const [showPinned, setShowPinned] = useState(() => getFeatureFlag(FEATURE_FLAGS.dashboardPinned));

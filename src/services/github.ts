@@ -903,8 +903,10 @@ export async function getCommits(
   if (sha) queryParams.set('sha', sha);
   if (author) queryParams.set('author', author);
 
+  // fresh（no-store）旁路内存缓存，避免刷新提交历史仍吃 30s 旧快照。
   return requestWithPagination<GitHubCommit>(
-    `/repos/${owner}/${repo}/commits?${queryParams.toString()}`
+    `/repos/${owner}/${repo}/commits?${queryParams.toString()}`,
+    opts.fresh ? { cache: 'no-store' } : undefined
   );
 }
 

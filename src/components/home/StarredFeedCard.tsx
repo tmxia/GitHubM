@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import MarkdownRenderer from '@/components/common/MarkdownRenderer';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { rememberHomeScroll } from '@/lib/scrollRestore';
+import { useNowTick } from '@/hooks/use-now-tick';
 
 
 function sanitizeMarkdown(text: string) {
@@ -31,6 +32,8 @@ export default function StarredFeedCard({ refreshTrigger }: { refreshTrigger?: n
   });
   const [loading, setLoading] = useState(feed.length === 0);
   const [activeItem, setActiveItem] = useState<any>(null);
+  // 相对时间定时重算，避免停留后文案冻结在进入时刻。
+  useNowTick();
 
     useEffect(() => {
     let mounted = true;

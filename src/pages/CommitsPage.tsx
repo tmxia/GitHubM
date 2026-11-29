@@ -1,6 +1,7 @@
 
 
 import { useState, useEffect, useCallback } from 'react';
+import { useNowTick } from '@/hooks/use-now-tick';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { useRepoPermissions } from '@/hooks/use-repo-permissions';
 import {
@@ -59,6 +60,8 @@ export default function CommitsPage() {
   const [actionCommit, setActionCommit] = useState<GitHubCommit | null>(null);
   const [actionKind, setActionKind] = useState<'revert' | 'rollback' | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
+  // 相对时间定时重算，避免停留在进入页面那一刻的文案。
+  useNowTick();
 
   useEffect(() => {
     if (!owner || !repo) return;
