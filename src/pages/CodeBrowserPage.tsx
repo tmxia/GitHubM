@@ -125,6 +125,8 @@ import {
   getFileInfo,
   deleteFolderContents,
 } from '@/services/github';
+import { clearEditorDraft, readEditorDraft, saveEditorDraft, type EditorDraft } from '@/lib/editorDraft';
+import { EditorDraftsDialog } from '@/components/code/EditorDraftsDialog';
 import { useAuth } from '@/contexts/AuthContext';
 import type { GitHubContent, GitHubBranch } from '@/types/types';
 import { toast } from 'sonner';
@@ -256,7 +258,7 @@ export default function CodeBrowserPage() {
   const actionParam = searchParams.get('action') || '';
   const { canPush } = useRepoPermissions(owner, repo);
   const navigate = useNavigate();
-  const { token } = useAuth();
+  const { token, user } = useAuth();
   const [contents, setContents] = useState<GitHubContent[]>([]);
   const [commitMap, setCommitMap] = useState<Record<string, { date: string; message: string; author: string } | null>>({});
   const [sortMode, setSortMode] = useState<'default' | 'desc' | 'asc'>(() => {
@@ -344,6 +346,8 @@ export default function CodeBrowserPage() {
   const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
   const [pendingPasteText, setPendingPasteText] = useState('');
   const [commitMsg, setCommitMsg] = useState('');
+  const [draftRestored, setDraftRestored] = useState<EditorDraft | null>(null);
+  const flushDraftRef = useRef<(() => void) | null>(null);
   const [newFileName, setNewFileName] = useState('');
   const [newFileContent, setNewFileContent] = useState('');
   const [newFolderName, setNewFolderName] = useState('');
@@ -375,6 +379,7 @@ export default function CodeBrowserPage() {
     setActionMode(null);
     setEditContent('');
     setCommitMsg('');
+    setDraftRestored(null);
     try {
       const data = await getRepoContents(owner, repo, filePath, currentBranch);
       if (Array.isArray(data)) {
@@ -428,8 +433,12 @@ export default function CodeBrowserPage() {
           if (!isImageFile(data.name)) {
             const decoded = decodeBase64Content(data.content);
             setFileContent(decoded);
-            setEditContent(decoded);
-            setCommitMsg(`Update ${data.name}`);
+            const draft = readEditorDraft(owner, repo, currentBranch, data.path);
+            const draftText = draft?.content.replace(/\r\n?/g, '\n');
+            const restored = draft && draftText !== decoded.replace(/\r\n?/g, '\n') ? draft : null;
+            setEditContent(restored ? draftText ?? decoded : decoded);
+            setCommitMsg(restored?.commitMessage || `Update ${data.name}`);
+            setDraftRestored(restored);
 
             if (actionParam === 'rename') {
               setActionMode('rename');
@@ -587,6 +596,48 @@ export default function CodeBrowserPage() {
     }
   };
 
+  const clearCurrentDraft = useCallback(() => {
+    if (!owner || !repo || !currentBranch || !currentFile) return;
+    clearEditorDraft(owner, repo, currentBranch, currentFile.path);
+  }, [owner, repo, currentBranch, currentFile]);
+
+  const saveCurrentDraftNow = useCallback((): boolean => {
+    if (!owner || !repo || !currentBranch || !currentFile) return false;
+    const baseline = (draftRestored?.content ?? fileContent ?? '').replace(/\r\n?/g, '\n');
+    const normalized = editContent.replace(/\r\n?/g, '\n');
+    if (normalized === baseline) { clearCurrentDraft(); return true; }
+    return saveEditorDraft({
+      owner, repo, branch: currentBranch, path: currentFile.path,
+      baseSha: draftRestored?.baseSha || currentFile.sha,
+      content: editContent, commitMessage: commitMsg,
+    });
+  }, [owner, repo, currentBranch, currentFile, editContent, fileContent, commitMsg, draftRestored, clearCurrentDraft]);
+
+  const editorBaseline = (draftRestored?.content ?? fileContent ?? '').replace(/\r\n?/g, '\n');
+  const hasSessionChanges = actionMode === 'edit' && editContent.replace(/\r\n?/g, '\n') !== editorBaseline;
+
+  useEffect(() => {
+    flushDraftRef.current = hasSessionChanges ? saveCurrentDraftNow : null;
+  }, [hasSessionChanges, saveCurrentDraftNow]);
+
+  useEffect(() => {
+    if (!hasSessionChanges) return;
+    const timer = window.setTimeout(() => { flushDraftRef.current?.(); }, 400);
+    return () => window.clearTimeout(timer);
+  }, [hasSessionChanges, saveCurrentDraftNow]);
+
+  useEffect(() => {
+    const flushDraft = () => { flushDraftRef.current?.(); };
+    const handleVisibility = () => { if (document.visibilityState === 'hidden') flushDraft(); };
+    window.addEventListener('pagehide', flushDraft);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.removeEventListener('pagehide', flushDraft);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      flushDraft();
+    };
+  }, []);
+
   const openAction = (mode: ActionMode, target?: GitHubContent, dirPath?: string) => {
     setActionMode(mode);
     setActionTarget(target || null);
@@ -620,6 +671,7 @@ export default function CodeBrowserPage() {
         sha: currentFile.sha,
         branch: currentBranch,
       });
+      clearEditorDraft(owner, repo, currentBranch, currentFile.path);
       toast.success(i18n.t('文件已保存并提交'));
       closeAction(true);
     } catch (err) { toast.error(err instanceof Error ? err.message : i18n.t('保存失败')); }
@@ -1182,6 +1234,14 @@ export default function CodeBrowserPage() {
             );
           })}
         </div>
+
+        {user?.login && (
+          <EditorDraftsDialog owner={user.login} onResume={draft => {
+            const path = draft.path.split('/').map(encodeURIComponent).join('/');
+            const repoPath = `/repos/${encodeURIComponent(draft.owner)}/${encodeURIComponent(draft.repo)}`;
+            navigate(`${repoPath}/code/${path}?branch=${encodeURIComponent(draft.branch)}&draft=1`);
+          }} />
+        )}
 
         {branches.length > 0 && currentBranch && (
           <DropdownMenu modal={false}>
