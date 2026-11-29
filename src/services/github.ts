@@ -428,7 +428,8 @@ export async function getUserEvents(
 ): Promise<GitHubEvent[]> {
   const t = opts.fresh ? `&_t=${Date.now()}` : '';
   return request<GitHubEvent[]>(
-    `/users/${login}/events?per_page=30&page=${page}${t}`
+    `/users/${login}/events?per_page=30&page=${page}${t}`,
+    opts.fresh ? { cache: 'no-store' } : undefined
   );
 }
 
@@ -451,7 +452,8 @@ export async function getUserRepos(
   } = params;
   const t = opts.fresh ? `&_t=${Date.now()}` : '';
   return requestWithPagination<GitHubRepo>(
-    `/user/repos?sort=${sort}&direction=${direction}&per_page=${per_page}&page=${page}&type=${type}${t}`
+    `/user/repos?sort=${sort}&direction=${direction}&per_page=${per_page}&page=${page}&type=${type}${t}`,
+    opts.fresh ? { cache: 'no-store' } : undefined
   );
 }
 

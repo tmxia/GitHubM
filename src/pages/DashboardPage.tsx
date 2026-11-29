@@ -631,7 +631,9 @@ export default function DashboardPage() {
       setCompileLoading(false);
 
       void refreshUser();
-      void fetchDashboard(true, false);
+      // 有历史快照时先整屏渲染，后台静默拉最新（fresh 绕过请求层内存缓存）后整体替换，
+      // 避免活动/仓库卡片停留在 30s 内存缓存的旧数据；不进骨架态、不清空页面。
+      void fetchDashboard(true, true);
       return;
     }
 
