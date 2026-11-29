@@ -48,7 +48,7 @@ import { viewportTranslator } from '@/lib/auto-translator';
 import { useEffect } from 'react';
 import { cn } from '@/lib/utils';
 import { getNotifications } from '@/services/github';
-import { subscribeNotificationUnread } from '@/lib/notificationBadge';
+import { subscribeNotificationUnread, isNotificationReadConfirmed } from '@/lib/notificationBadge';
 import i18n from "@/i18n";
 
 function AutoTranslatorInit() {
@@ -365,7 +365,7 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
       try {
         const result = await getNotifications({ all: false, per_page: 1 }, { fresh });
         if (!cancelled && currentRequest === requestNumber) {
-          setHasUnreadNotifications(result.data.some((item) => item.unread));
+          setHasUnreadNotifications(result.data.some((item) => item.unread && !isNotificationReadConfirmed(item.id)));
         }
       } catch {
         // 通知接口失败时不改动现有红点状态，避免误清除。

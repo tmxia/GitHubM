@@ -85,9 +85,9 @@ describe('notification destination', () => {
     expect(destination('Commit', 'https://api.github.com/repos/alice/demo/commits/abc12345')).toBe('/repos/alice/demo/commits/abc12345');
   });
 
-  it('opens appropriate GitHub sections for releases and discussions', () => {
-    expect(destination('Release', null)).toBe('https://github.com/alice/demo/releases');
-    expect(destination('Discussion', 'https://api.github.com/repos/alice/demo/discussions/6')).toBe('https://github.com/alice/demo/discussions/6');
+  it('opens in-app sections for releases, discussions and issues', () => {
+    expect(destination('Release', null)).toBe('/repos/alice/demo/artifacts');
+    expect(destination('Discussion', 'https://api.github.com/repos/alice/demo/discussions/6')).toBe('/repos/alice/demo/discussions');
     expect(destination('Issue', 'https://example.test/repos/alice/demo/issues/12')).toBe('/repos/alice/demo/issues');
   });
 });

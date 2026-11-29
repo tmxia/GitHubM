@@ -1,14 +1,17 @@
 import type { GitHubNotification } from '@/types/types';
 
+/**
+ * 通知卡片落地路径：一律返回本软件内路由，不跳外部 GitHub 页面。
+ * 无法解析出可信仓库时退回通知列表。
+ */
 export function notificationDestination({ repository, subject }: GitHubNotification): string {
   const repoParts = repository.full_name.split('/');
   if (repoParts.length !== 2 || repoParts.some(part => !/^[\w.-]+$/.test(part) || part === '.' || part === '..')) {
-    return 'https://github.com/notifications';
+    return '/notifications';
   }
 
   const repo = '/' + repoParts.map(encodeURIComponent).join('/');
   const appPath = '/repos' + repo;
-  const webPath = 'https://github.com' + repo;
   let resource = '';
   if (subject.url) {
     try {
@@ -37,15 +40,16 @@ export function notificationDestination({ repository, subject }: GitHubNotificat
       return appPath + '/actions' + (runId ? '/runs/' + runId : '');
     }
     case 'Release':
-      return webPath + '/releases';
-    case 'Discussion': {
-      const number = resource.match(/^\/discussions\/(\d+)\/?$/)?.[1];
-      return number ? webPath + '/discussions/' + number : appPath + '/discussions';
-    }
+      // 仓库产物/发布页在本软件内承接，不再跳外部 releases。
+      return appPath + '/artifacts';
+    case 'Discussion':
+      // 内页讨论为列表视图，无单条详情路由，落地讨论列表。
+      return appPath + '/discussions';
     case 'RepositoryVulnerabilityAlert':
     case 'RepositoryAdvisory':
     case 'RepositoryDependabotAlertsThread':
-      return webPath + '/security';
+      // 暂无内建安全页，退回仓库详情。
+      return appPath;
     default:
       return appPath;
   }

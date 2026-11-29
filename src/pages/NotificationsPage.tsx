@@ -29,7 +29,7 @@ import type { GitHubNotification } from '@/types/types';
 import { toast } from 'sonner';
 import { pageCache } from '@/lib/page-cache';
 import { notificationDestination } from '@/lib/notificationLink';
-import { publishNotificationUnread, subscribeNotificationUnread } from '@/lib/notificationBadge';
+import { publishNotificationUnread, subscribeNotificationUnread, confirmNotificationRead, isNotificationReadConfirmed } from '@/lib/notificationBadge';
 import i18n from '@/i18n';
 import PullToRefresh from '@/components/common/PullToRefresh';
 
@@ -98,14 +98,16 @@ export default function NotificationsPage() {
         all: filter !== 'unread', done: filter === 'done', page,
       }, { fresh: true, signal: controller.signal });
       if (controller.signal.aborted) return;
+      const maskedData = data.map(item =>
+        isNotificationReadConfirmed(item.id) ? { ...item, unread: false } : item);
       setInbox(previous => {
         const items = new Map(
           page > 1 && previous?.filter === filter ? previous.notifications.map(item => [item.id, item]) : [],
         );
-        for (const item of data) items.set(item.id, item);
+        for (const item of maskedData) items.set(item.id, item);
         return { filter, page, notifications: [...items.values()], hasNextPage };
       });
-      if (page === 1) pageCache.set(cacheKey, { notifications: data, hasNextPage }, 2 * 60 * 1000);
+      if (page === 1) pageCache.set(cacheKey, { notifications: maskedData, hasNextPage }, 2 * 60 * 1000);
       if (filter !== 'done') {
         const unread = data.some(item => item.unread);
         if (unread || (page === 1 && (filter === 'unread' || !hasNextPage))) publishNotificationUnread(unread);
@@ -151,6 +153,7 @@ export default function NotificationsPage() {
       const cutoff = formatGitHubDate(Date.now());
       if (change.type === 'read') {
         await markNotificationRead(change.id);
+        confirmNotificationRead(change.id);
       } else if (change.type === 'done') {
         await deleteNotification(change.id);
       } else {
@@ -179,6 +182,7 @@ export default function NotificationsPage() {
               ? Date.parse(item.updated_at) <= Date.parse(cutoff)
               : item.id === change.id;
             if (!affected || !item.unread) return [item];
+            confirmNotificationRead(item.id);
             return current.filter === 'unread' ? [] : [{ ...item, unread: false }];
           });
           return { ...current, notifications };
