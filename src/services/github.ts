@@ -1151,29 +1151,56 @@ export async function updateCollaboratorPermission(
 export async function getNotifications(
   params: {
     all?: boolean;
+    done?: boolean;
     participating?: boolean;
     per_page?: number;
     page?: number;
+    before?: string;
   } = {},
-  opts: { fresh?: boolean } = {}
+  options: { fresh?: boolean; signal?: AbortSignal } = {}
 ): Promise<{ data: GitHubNotification[]; hasNextPage: boolean }> {
-  const { all = false, participating = false, per_page = 50, page = 1 } = params;
-  const t = opts.fresh ? `&_t=${Date.now()}` : '';
+  const { all = false, done = false, participating = false, per_page = 50, page = 1, before } = params;
+  const query = new URLSearchParams({ all: String(all || done), is_done: String(done),
+    participating: String(participating), per_page: String(per_page), page: String(page) });
+  if (before) query.set('before', before);
   return requestWithPagination<GitHubNotification>(
-    `/notifications?all=${all}&participating=${participating}&per_page=${per_page}&page=${page}${t}`
+    `/notifications?${query}`, { cache: options.fresh ? 'no-store' : undefined, signal: options.signal },
   );
 }
 
-export async function markNotificationRead(threadId: string): Promise<void> {
-  await request<void>(`/notifications/threads/${threadId}`, { method: 'PATCH' });
+// 通知写接口可能返回空响应（205/304），直接按状态码判断，避免把空响应当 JSON 解析失败。
+async function updateNotifications(path: string, method: 'PATCH' | 'PUT' | 'DELETE', body?: { last_read_at: string; read: true }): Promise<number> {
+  const response = await fetchWithRetry(`${BASE_URL}${path}`, {
+    method,
+    headers: { ...buildHeaders(), ...(body && { 'Content-Type': 'application/json' }) },
+    body: body && JSON.stringify(body),
+  });
+  if (!response.ok && response.status !== 304) {
+    let errorMessage = `HTTP ${response.status}`;
+    try {
+      const errorBody = await response.json() as { message?: string };
+      errorMessage = errorBody.message || errorMessage;
+    } catch {}
+    const error = new Error(errorMessage) as Error & { status: number };
+    error.status = response.status;
+    throw error;
+  }
+  invalidateAndBust('/notifications');
+  return response.status;
 }
 
-export async function markAllNotificationsRead(): Promise<void> {
-  await request<void>('/notifications', {
-    method: 'PUT',
-    body: JSON.stringify({ read: true }),
-    headers: { 'Content-Type': 'application/json' },
-  });
+export async function markNotificationRead(threadId: string): Promise<void> {
+  await updateNotifications(`/notifications/threads/${encodeURIComponent(threadId)}`, 'PATCH');
+}
+
+export async function deleteNotification(threadId: string): Promise<void> {
+  await updateNotifications(`/notifications/threads/${encodeURIComponent(threadId)}`, 'DELETE');
+}
+
+export async function markAllNotificationsRead(lastReadAt?: string): Promise<'completed' | 'pending'> {
+  const status = await updateNotifications('/notifications', 'PUT',
+    lastReadAt ? { last_read_at: lastReadAt, read: true } : undefined);
+  return status === 202 ? 'pending' : 'completed';
 }
 
 export async function getRepoContents(

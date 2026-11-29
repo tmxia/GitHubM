@@ -47,6 +47,8 @@ import { useRateLimitStore } from '@/stores/rateLimitStore';
 import { viewportTranslator } from '@/lib/auto-translator';
 import { useEffect } from 'react';
 import { cn } from '@/lib/utils';
+import { getNotifications } from '@/services/github';
+import { subscribeNotificationUnread } from '@/lib/notificationBadge';
 import i18n from "@/i18n";
 
 function AutoTranslatorInit() {
@@ -343,11 +345,53 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
   const { theme: currentTheme, setTheme } = useTheme();
   const location = useLocation();
   const navigate = useNavigate();
+  const [hasUnreadNotifications, setHasUnreadNotifications] = useState(false);
 
   const targetLang = useTranslationStore(state => state.targetLang);
   const setTargetLang = useTranslationStore(state => state.setTargetLang);
 
   const ThemeIcon = themeIcons[currentTheme];
+
+  useEffect(() => {
+    if (!user) {
+      setHasUnreadNotifications(false);
+      return;
+    }
+    let cancelled = false;
+    let requestNumber = 0;
+    const refresh = async (fresh = false) => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      const currentRequest = ++requestNumber;
+      try {
+        const result = await getNotifications({ all: false, per_page: 1 }, { fresh });
+        if (!cancelled && currentRequest === requestNumber) {
+          setHasUnreadNotifications(result.data.some((item) => item.unread));
+        }
+      } catch {
+        // 通知接口失败时不改动现有红点状态，避免误清除。
+      }
+    };
+    void refresh();
+    const unsubscribe = subscribeNotificationUnread(hasUnread => {
+      if (hasUnread === null) {
+        void refresh(true);
+      } else {
+        requestNumber++;
+        setHasUnreadNotifications(hasUnread);
+      }
+    });
+    const interval = window.setInterval(() => void refresh(), 60_000);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') void refresh();
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      cancelled = true;
+      unsubscribe();
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [user]);
 
   const cycleTheme = () => {
     const order: ThemeMode[] = ['light', 'dark', 'system'];
@@ -473,10 +517,14 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
             <Button
               variant="ghost"
               size="icon"
-              className="w-8 h-8 text-muted-foreground hover:bg-secondary"
+              className="relative w-8 h-8 text-muted-foreground hover:bg-secondary"
               onClick={() => navigate('/notifications')}
+              aria-label={hasUnreadNotifications ? i18n.t('通知（有未读）') : i18n.t('通知')}
             >
               <Bell className="w-4 h-4" />
+              {hasUnreadNotifications && (
+                <span className="absolute right-1.5 top-1.5 w-2 h-2 rounded-full bg-destructive ring-2 ring-card" />
+              )}
             </Button>
 
             <Button
