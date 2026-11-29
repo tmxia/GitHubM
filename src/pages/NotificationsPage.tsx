@@ -185,7 +185,10 @@ export default function NotificationsPage() {
             confirmNotificationRead(item.id);
             return current.filter === 'unread' ? [] : [{ ...item, unread: false }];
           });
-          return { ...current, notifications };
+          const next = { ...current, notifications };
+          // 同步写回当前筛选缓存，避免下次进入读到旧未读快照（readConfirmed 遮盖兜底）。
+          pageCache.set(`notifications:${current.filter}`, { notifications, hasNextPage: current.hasNextPage }, 2 * 60 * 1000);
+          return next;
         });
       }
       if (change.type === 'all') {
@@ -196,7 +199,11 @@ export default function NotificationsPage() {
       }
       // Invalidate both the badge and any notification page re-opened while this action was in flight.
       publishNotificationUnread(null);
-      if (mounted.current) await loadNotifications(1, true);
+      // 批量全部已读需对账整批状态与计数，保留一次全量刷新；单条 read/done 以本地乐观更新为准，
+      // 不再整表强制 fresh 重拉，避免乐观更新后列表被服务端集合二次替换、重排造成跳移。
+      if (change.type === 'all' && mounted.current) {
+        await loadNotifications(1, true);
+      }
     } catch (error) {
       if (getToken() !== token) return;
       toast.error(i18n.t(change.type === 'done' ? '标为完成失败' : '标记失败'), {
