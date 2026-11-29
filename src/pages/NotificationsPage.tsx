@@ -260,7 +260,7 @@ export default function NotificationsPage() {
   return (
     <PullToRefresh onRefresh={handleRefresh}>
     <div className="p-4 md:p-6 space-y-4 max-w-4xl mx-auto">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 min-h-8">
         <div className="flex items-center gap-3">
           <h1 className="text-xl font-bold text-foreground">{i18n.t('通知')}</h1>
           {unreadCount > 0 && <Badge className="bg-primary text-primary-foreground text-xs">{unreadCount}</Badge>}
