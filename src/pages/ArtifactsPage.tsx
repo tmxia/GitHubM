@@ -22,6 +22,7 @@ import {
   CheckSquare,} from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { cn } from '@/lib/utils';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -217,7 +218,12 @@ const ReleaseItem = memo(function ReleaseItem({
   };
 
   return (
-    <div className="bg-card border border-border rounded-xl overflow-hidden">
+    <div className={cn(
+      "rounded-xl overflow-hidden transition-colors",
+      cardOpen
+        ? "border border-primary/40 bg-primary/[0.03] shadow-sm shadow-primary/5"
+        : "border border-border bg-card"
+    )}>
       {/* 头部：版本 + 名称 + 时间/产物（点击整行折叠/展开） */}
       <button
         type="button"
@@ -227,7 +233,7 @@ const ReleaseItem = memo(function ReleaseItem({
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
             <Tag className="w-4 h-4 text-primary shrink-0" />
-            <span className="text-sm font-semibold text-foreground font-mono">{release.tag_name}</span>
+            <span className={cn("text-sm font-semibold font-mono", cardOpen ? "text-primary" : "text-foreground")}>{release.tag_name}</span>
             {release.name && release.name !== release.tag_name && (
               <span className="text-sm text-muted-foreground break-all">{release.name}</span>
             )}
@@ -263,7 +269,8 @@ const ReleaseItem = memo(function ReleaseItem({
         )}
       </div>
 
-      {cardOpen && (<>
+      {cardOpen && (
+      <div className="bg-secondary/10">
       {/* 发布说明（内嵌可折叠） */}
       {release.body && (
         <div className="border-t border-border/60">
@@ -356,7 +363,7 @@ const ReleaseItem = memo(function ReleaseItem({
           release.assets.map((asset) => <AssetItem key={asset.id} asset={asset} />)
         )}
       </div>
-      </>)}
+      </div>)}
     </div>
   );
 });
