@@ -99,6 +99,9 @@ export default defineConfig({
               id.includes("style-mod") || id.includes("@marijn") || id.includes("crelt")) return "editor";
           if (id.includes("recharts") || id.includes("d3-")) return "charts";
           if (id.includes("video-react") || id.includes("video.js")) return "video";
+          // pdfjs-dist 体积大（主库 ~737KB 未压缩）：拆为独立 pdf chunk，
+          // 不并入 vendor 兜底桶，避免兜底桶被 PDF 渲染运行时撑大。
+          if (id.includes("pdfjs-dist")) return "pdf";
           if (id.includes("streamdown") || id.includes("react-markdown") || MD_DEPS_RE.test(id)) return "markdown";
           if (id.includes("lucide-react")) return "icons";
           if (id.includes("react-dom") || id.includes("scheduler") || /[/\\]react[/\\]/.test(id)) return "react";
