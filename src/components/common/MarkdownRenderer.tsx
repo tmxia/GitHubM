@@ -6,6 +6,7 @@ import rehypeHighlight from 'rehype-highlight';
 import rehypeRaw from 'rehype-raw';
 import { useNavigate } from 'react-router-dom';
 import IssueVideoAttachment from '@/components/common/IssueVideoAttachment';
+import { getHostedIssueVideo } from '@/lib/issueAttachments';
 import { getIssueVideoAttachment } from '@/lib/repoFilePreview';
 
 export interface RepoLinkContext {
@@ -184,6 +185,22 @@ export default function MarkdownRenderer({ content, className, repoContext, inli
 
           a: ({ href, children, node: _node, ...props }) => {
             const rawHref = typeof href === 'string' ? href : undefined;
+            const hostedVideo = inlineIssueVideos ? getHostedIssueVideo(rawHref) : null;
+            if (hostedVideo) {
+              return (
+                <>
+                  <video
+                    aria-label={hostedVideo.filename}
+                    className="my-2 block max-h-[65dvh] w-full max-w-2xl rounded-lg bg-black"
+                    controls
+                    playsInline
+                    preload="none"
+                    src={hostedVideo.url}
+                  />
+                  <a href={hostedVideo.url} target="_blank" rel="noopener noreferrer">{children}</a>
+                </>
+              );
+            }
 
             // Issue 视频附件：命中则内联播放器，下方保留原链接。
             const video = inlineIssueVideos && repoContext

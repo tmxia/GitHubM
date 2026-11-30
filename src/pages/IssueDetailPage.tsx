@@ -147,6 +147,7 @@ export default function IssueDetailPage() {
   const [loading, setLoading] = useState(true);
   const [newComment, setNewComment] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [uploadingAttachment, setUploadingAttachment] = useState(false);
   const [toggling, setToggling] = useState(false);
   const [commentPage, setCommentPage] = useState(1);
   const [hasMoreComments, setHasMoreComments] = useState(false);
@@ -206,7 +207,7 @@ export default function IssueDetailPage() {
   };
 
   const handleComment = async () => {
-    if (!owner || !repo || !number) return;
+    if (!owner || !repo || !number || submitting || uploadingAttachment) return;
     const payload = composeCommentBody();
     if (!payload.trim()) return;
     setSubmitting(true);
@@ -229,7 +230,7 @@ export default function IssueDetailPage() {
   const handleCommentKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
       e.preventDefault();
-      if (!submitting && composeCommentBody().trim()) handleComment();
+      void handleComment();
     }
   };
 
@@ -798,10 +799,13 @@ export default function IssueDetailPage() {
               />
               <div className="flex items-center justify-between gap-2 px-2 py-1.5 border-t border-border bg-secondary/20">
                 <IssueAttachmentButton
+                  key={`${user?.id ?? ''}:${owner}/${repo}#${number}`}
                   owner={owner || ''}
                   repo={repo || ''}
+                  issueNumber={Number(number)}
                   disabled={submitting}
                   onInsert={(markdown) => setNewComment((prev) => (prev.trim() ? `${prev}\n\n${markdown}` : markdown))}
+                  onUploadingChange={setUploadingAttachment}
                 />
                 <div className="flex items-center gap-2 shrink-0">
                   <span className="hidden sm:flex items-center gap-1 text-[11px] text-muted-foreground">
@@ -810,7 +814,7 @@ export default function IssueDetailPage() {
                   <Button
                     className="bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-3"
                     onClick={handleComment}
-                    disabled={submitting || !composeCommentBody().trim()}
+                    disabled={submitting || uploadingAttachment || !composeCommentBody().trim()}
                     size="sm"
                   >
                     {submitting ? i18n.t('发布中...') : (
