@@ -583,19 +583,20 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
-    }
 
-    /**
-     * 回传原生侧调试日志（纯文本段落），供 Web 调试面板合并导出。
-     * 调用：window.AndroidBridge.getDebugLogs()
-     */
-    @JavascriptInterface
-    fun getDebugLogs(): String = DebugLog.toText()
+        // #162 调试日志桥接：必须位于 WebAppBridge 内部类内，才会被注入 window.AndroidBridge
+        /**
+         * 回传原生侧调试日志（纯文本段落），供 Web 调试面板合并导出。
+         * 调用：window.AndroidBridge.getDebugLogs()
+         */
+        @JavascriptInterface
+        fun getDebugLogs(): String = DebugLog.toText()
 
-    /** 清空原生侧调试日志。调用：window.AndroidBridge.clearDebugLogs() */
-    @JavascriptInterface
-    fun clearDebugLogs() {
-        DebugLog.clear()
+        /** 清空原生侧调试日志。调用：window.AndroidBridge.clearDebugLogs() */
+        @JavascriptInterface
+        fun clearDebugLogs() {
+            DebugLog.clear()
+        }
     }
 
     // ── MediaStore / Legacy 存储写入 ────────────────────────────────

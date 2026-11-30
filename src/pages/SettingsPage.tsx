@@ -108,7 +108,7 @@ import {
   getDebugUnlocked, setDebugUnlocked
 } from '@/lib/preferences';
 import {
-  logDebug, getDebugLogs, clearDebugLogs, formatDebugLogs, debugLogFileName,
+  logDebug, debugEnabled as isDebugEnabled, getDebugLogs, clearDebugLogs, formatDebugLogs, debugLogFileName,
 } from '@/lib/debugLog';
 import { triggerBlobDownload } from '@/lib/blobDownload';
 import { updateUserProfile } from '@/services/github';
@@ -459,10 +459,18 @@ export default function SettingsPage() {
   const [debugLogText, setDebugLogText] = useState('');
 
   const handleAboutLongPress = useCallback(() => {
-    if (getDebugUnlocked()) return;
-    setDebugUnlocked(true);
-    setDebugUnlockedState(true);
-    toast.success(t('调试模式已解锁'));
+    const nextUnlocked = !getDebugUnlocked();
+    setDebugUnlocked(nextUnlocked);
+    setDebugUnlockedState(nextUnlocked);
+    if (nextUnlocked) {
+      toast.success(t('调试模式已解锁'));
+    } else {
+      // 锁定调试面板：一并关闭调试开关与日志弹窗，隐藏调试相关条目
+      setDebugEnabled(false);
+      setFeatureFlag(FEATURE_FLAGS.debugMode, false);
+      setDebugLogOpen(false);
+      toast.success(t('调试模式已隐藏'));
+    }
   }, [t]);
 
   type DebugBridge = {
@@ -473,8 +481,16 @@ export default function SettingsPage() {
   };
 
   const refreshDebugLog = useCallback(() => {
-    const bridge = (window as unknown as DebugBridge).AndroidBridge;
-    const native = bridge?.getDebugLogs?.() ?? undefined;
+    if (isDebugEnabled()) {
+      logDebug('info', 'panel', '调试面板已打开');
+    }
+    let native: string | undefined;
+    try {
+      const bridge = (window as unknown as DebugBridge).AndroidBridge;
+      native = bridge?.getDebugLogs?.() ?? undefined;
+    } catch {
+      native = undefined;
+    }
     setDebugLogText(formatDebugLogs(native));
   }, []);
 
@@ -1913,11 +1929,11 @@ const [notifyDownload, setNotifyDownload] = useState(() => {
       {user && <EditProfileDialog open={editOpen} onOpenChange={setEditOpen} />}
 
       <Dialog open={debugLogOpen} onOpenChange={(o) => { setDebugLogOpen(o); if (o) refreshDebugLog(); }}>
-        <DialogContent className="max-w-2xl">
+        <DialogContent className="max-w-[calc(100%-2rem)] md:max-w-2xl">
           <DialogHeader>
             <DialogTitle>{t('调试日志')}</DialogTitle>
           </DialogHeader>
-          <div className="max-h-[50vh] overflow-y-auto rounded-lg bg-secondary/40 border border-border p-3">
+          <div className="max-h-[50vh] min-h-[120px] overflow-y-auto rounded-lg bg-secondary/40 border border-border p-3">
             <pre className="text-xs font-mono whitespace-pre-wrap break-all text-foreground">{debugLogText}</pre>
           </div>
           <DialogFooter className="gap-2">
