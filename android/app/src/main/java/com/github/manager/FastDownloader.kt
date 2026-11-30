@@ -465,7 +465,7 @@ object FastDownloader {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             // 重名追加后缀；insert 撞 files._data 唯一约束(2067)时由共享函数换名自愈重试
             val (_, uri) = MediaStoreDownloads.insertWithConflictRetry(
-                resolver, fileName, mimeType
+                resolver, fileName, mimeType, context.packageName
             ) {
                 put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
             }

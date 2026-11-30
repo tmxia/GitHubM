@@ -749,7 +749,7 @@ class MainActivity : AppCompatActivity() {
         val resolver = contentResolver
         // 重名追加后缀；insert 撞 files._data 唯一约束(2067)时换名自愈重试
         val (safeName, uri) = MediaStoreDownloads.insertWithConflictRetry(
-            resolver, fileName, effectiveMime
+            resolver, fileName, effectiveMime, packageName
         ) {
             put(MediaStore.Downloads.IS_PENDING, 1)
         }

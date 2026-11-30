@@ -38,6 +38,24 @@ object FileUtils {
     }
 
     /**
+     * 提取文件名的主名键（去掉扩展名与末尾 `(n)` 序号），用于判断两个文件名是否同源。
+     *
+     * 示例：
+     *   "report.pdf"        → "report"
+     *   "report(1).pdf"     → "report"
+     *   "archive.tar.gz"    → "archive.tar"
+     *   "archive.tar(2).gz"  → "archive.tar"
+     */
+    @VisibleForTesting
+    fun baseKey(fileName: String): String {
+        val dot = fileName.lastIndexOf('.')
+        val name = if (dot >= 0) fileName.substring(0, dot) else fileName
+        return SUFFIX_REPLACE.replace(name, "")
+    }
+
+    private val SUFFIX_REPLACE = Regex("""\(\d+\)$""")
+
+    /**
      * 从 MIME 类型中提取有效的内容类型（去除参数部分）。
      *
      * 示例：

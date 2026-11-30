@@ -23,6 +23,30 @@ import kotlin.test.assertEquals
  */
 class FileUtilsTest {
 
+    // ── baseKey 主名归一化 ──────────────────────────────────────────
+
+    @Test
+    fun `普通文件名主名去扩展名`() {
+        assertEquals("report", FileUtils.baseKey("report.pdf"))
+    }
+
+    @Test
+    fun `带序号后缀的文件名归一到同主名`() {
+        assertEquals("report", FileUtils.baseKey("report(1).pdf"))
+        assertEquals("report", FileUtils.baseKey("report(2).pdf"))
+    }
+
+    @Test
+    fun `多点扩展名保留前段主名`() {
+        assertEquals("archive.tar", FileUtils.baseKey("archive.tar.gz"))
+        assertEquals("archive.tar", FileUtils.baseKey("archive.tar(2).gz"))
+    }
+
+    @Test
+    fun `无扩展名文件去掉末尾序号`() {
+        assertEquals("README", FileUtils.baseKey("README(3)"))
+    }
+
     // ── resolveFileName ──────────────────────────────────────────────
 
     @Test
