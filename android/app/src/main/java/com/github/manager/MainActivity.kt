@@ -753,9 +753,21 @@ class MainActivity : AppCompatActivity() {
         ) {
             put(MediaStore.Downloads.IS_PENDING, 1)
         }
-        resolver.openOutputStream(uri)?.use { it.write(bytes) }
-        val visible = ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }
-        resolver.update(uri, visible, null, null)
+        // 写流失败回滚刚插入的 files 记录，避免留下指向不存在路径的空行被 2067 占用
+        var written = false
+        try {
+            resolver.openOutputStream(uri)?.use { it.write(bytes) }
+                ?: throw IOException("无法打开输出流: $uri")
+            written = true
+        } finally {
+            if (!written) {
+                runCatching { resolver.delete(uri, null, null) }
+            }
+        }
+        if (written) {
+            val visible = ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }
+            resolver.update(uri, visible, null, null)
+        }
         return safeName
     }
 

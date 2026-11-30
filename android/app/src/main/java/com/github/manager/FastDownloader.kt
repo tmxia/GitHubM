@@ -21,6 +21,7 @@ import kotlinx.coroutines.*
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.atomic.AtomicLong
@@ -469,9 +470,19 @@ object FastDownloader {
             ) {
                 put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
             }
-            resolver.openOutputStream(uri)?.use { output ->
-                FileInputStream(source).use { input ->
-                    input.copyTo(output)
+            // 写流失败必须回滚刚插入的 files 记录，否则留下指向不存在路径的空行，
+            // 后续同名 insert 会被 files._data 唯一约束(2067)拒绝且上层查询不可见。
+            var written = false
+            try {
+                resolver.openOutputStream(uri)?.use { output ->
+                    FileInputStream(source).use { input ->
+                        input.copyTo(output)
+                    }
+                } ?: throw IOException("无法打开下载输出流: $uri")
+                written = true
+            } finally {
+                if (!written) {
+                    runCatching { resolver.delete(uri, null, null) }
                 }
             }
             return uri
