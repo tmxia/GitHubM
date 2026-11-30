@@ -150,10 +150,10 @@ export default function IssuesPage() {
       </div>
 
       {/* 页头 */}
-      <div className="flex items-center justify-between gap-3 flex-wrap min-h-9">
+      <div className="flex items-center justify-between gap-3 flex-wrap min-h-8">
         <h1 className="text-xl font-bold text-foreground">Issues</h1>
-        <Button className="bg-primary text-primary-foreground hover:bg-primary/90 shrink-0" onClick={() => navigate(`/repos/${owner}/${repo}/issues/new`)}>
-          <Plus className="w-4 h-4 mr-2" />
+        <Button size="sm" className="bg-primary text-primary-foreground hover:bg-primary/90 shrink-0" onClick={() => navigate(`/repos/${owner}/${repo}/issues/new`)}>
+          <Plus className="w-3.5 h-3.5 mr-1" />
           {i18n.t('新建 Issue')}
         </Button>
       </div>
