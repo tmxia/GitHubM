@@ -8,6 +8,9 @@ import android.os.Environment
 import android.provider.MediaStore
 import java.io.File
 import java.io.IOException
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * MediaStore「下载」集合辅助查询与落库。
@@ -176,6 +179,27 @@ object MediaStoreDownloads {
     }
 
     /**
+     * 列出 Download 目录下与目标同主名的物理文件（原名及各 `(n)` 版本），含大小与
+     * 修改时间。分区扫描未同步进 DB 时，物理残留只能通过列目录看到。
+     */
+    private fun logPhysicalPeers(targetName: String) {
+        val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        val key = FileUtils.baseKey(targetName)
+        val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
+        val peers = dir.listFiles()?.filter { !it.isDirectory && FileUtils.baseKey(it.name) == key } ?: emptyList()
+        if (peers.isEmpty()) {
+            DebugLog.info("download", "物理同主名文件: 无")
+            return
+        }
+        for (f in peers) {
+            DebugLog.info(
+                "download",
+                "物理文件: name=${f.name} size=${f.length()} 修改=${fmt.format(Date(f.lastModified()))}"
+            )
+        }
+    }
+
+    /**
      * 在「下载」集合插入一条记录；先按同名/路径反查并清理孤儿残留，若底层
      * `files._data` 仍触发唯一约束（2067 / UNIQUE），再重新查询现有名并递增候选名重试。
      *
@@ -204,6 +228,7 @@ object MediaStoreDownloads {
                 "物理存在=${physicalFile.exists()} 已清理=$swept"
         )
         logOccupants(initialOccupants)
+        logPhysicalPeers(fileName)
 
         var existing = existingNames(resolver) + physicalNames()
         var candidate = FileUtils.resolveFileName(fileName, existing)
@@ -230,6 +255,8 @@ object MediaStoreDownloads {
                 }
                 DebugLog.warn("download", "2067/UNIQUE 冲突，换名重试: $candidate — $msg")
                 e.cause?.message?.let { DebugLog.error("download", "冲突根因: $it") }
+                DebugLog.info("download", "DB 下载记录: ${existingNames(resolver).joinToString()}")
+                logPhysicalPeers(fileName)
                 // 兜底：再次反查同路径占用并清理孤儿，把上一候选名也计入占用后递增下一候选名
                 val retryOccupants = inspectOccupants(resolver, fileName)
                 sweepOrphans(resolver, retryOccupants, ownerPackage)
