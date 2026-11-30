@@ -141,7 +141,7 @@ export default function IssuesPage() {
   return (
     <div className="p-4 md:p-6 space-y-4 max-w-4xl mx-auto">
       {/* 面包屑 */}
-      <div className="flex items-center gap-2 text-sm text-muted-foreground">
+      <div className="flex items-center gap-2 text-sm text-muted-foreground flex-wrap">
         <button type="button" className="hover:text-accent transition-colors" onClick={() => navigate('/repos')}>{i18n.t('仓库')}</button>
         <ChevronRight className="w-3 h-3" />
         <button type="button" className="hover:text-accent transition-colors" onClick={() => navigate(`/repos/${owner}/${repo}`)}>{owner}/{repo}</button>
@@ -150,9 +150,9 @@ export default function IssuesPage() {
       </div>
 
       {/* 页头 */}
-      <div className="flex items-center justify-between gap-4">
+      <div className="flex items-center justify-between gap-3 flex-wrap min-h-9">
         <h1 className="text-xl font-bold text-foreground">Issues</h1>
-        <Button className="bg-primary text-primary-foreground hover:bg-primary/90" onClick={() => navigate(`/repos/${owner}/${repo}/issues/new`)}>
+        <Button className="bg-primary text-primary-foreground hover:bg-primary/90 shrink-0" onClick={() => navigate(`/repos/${owner}/${repo}/issues/new`)}>
           <Plus className="w-4 h-4 mr-2" />
           {i18n.t('新建 Issue')}
         </Button>
