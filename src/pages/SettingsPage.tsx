@@ -481,17 +481,32 @@ export default function SettingsPage() {
   };
 
   const refreshDebugLog = useCallback(() => {
-    if (isDebugEnabled()) {
+    const flag = isDebugEnabled();
+    if (flag) {
       logDebug('info', 'panel', '调试面板已打开');
     }
+
+    let bridgePresent = false;
+    let getterPresent = false;
     let native: string | undefined;
+    let nativeErr = '';
     try {
       const bridge = (window as unknown as DebugBridge).AndroidBridge;
-      native = bridge?.getDebugLogs?.() ?? undefined;
-    } catch {
-      native = undefined;
+      bridgePresent = !!bridge;
+      getterPresent = typeof bridge?.getDebugLogs === 'function';
+      if (getterPresent) {
+        native = bridge!.getDebugLogs!();
+      }
+    } catch (e) {
+      nativeErr = e instanceof Error ? e.message : String(e);
     }
-    setDebugLogText(formatDebugLogs(native));
+
+    const webCount = getDebugLogs().length;
+    const appVersion = import.meta.env.VITE_APP_VERSION || 'local';
+    const diag = [
+      `诊断: 版本=${appVersion} 调试开关=${flag ? '开' : '关'} 前端缓冲=${webCount} 原生桥接=${bridgePresent ? '已注入' : '缺失'} 日志接口=${getterPresent ? '存在' : '缺失'} 原生段长度=${native?.length ?? 0}${nativeErr ? ` 异常=${nativeErr}` : ''}`,
+    ].join('\n');
+    setDebugLogText(`${diag}\n\n${formatDebugLogs(native)}`);
   }, []);
 
   const handleCopyDebugLog = useCallback(async () => {
@@ -1579,7 +1594,7 @@ const [notifyDownload, setNotifyDownload] = useState(() => {
             {debugUnlocked && debugEnabled && (
               <button
                 type="button"
-                onClick={() => setDebugLogOpen(true)}
+                onClick={() => { refreshDebugLog(); setDebugLogOpen(true); }}
                 className="w-full flex items-center justify-between gap-3 p-3 rounded-lg border border-border hover:bg-secondary/50 transition-colors text-left"
               >
                 <div className="flex-1 min-w-0">

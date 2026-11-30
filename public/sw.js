@@ -12,7 +12,7 @@
  * 缓存名随版本递增；activate 时清理旧版本缓存。
  */
 
-const CACHE_NAME = 'githubm-shell-v1';
+const CACHE_NAME = 'githubm-shell-v2';
 
 // 安装时预缓存壳入口与基础图标（缺失项静默跳过，不阻塞 SW 激活）。
 const PRECACHE = ['./', './index.html', './logo.svg'];
