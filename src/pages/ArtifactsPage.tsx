@@ -59,6 +59,7 @@ import {
   clearApiCache,
 } from '@/services/github';
 import { pageCache } from '@/lib/page-cache';
+import { logDebug } from '@/lib/debugLog';
 import { toast } from 'sonner';
 import i18n from "@/i18n";
 import { useRepoPermissions } from '@/hooks/use-repo-permissions';
@@ -88,13 +89,16 @@ async function downloadWithAuth(asset: { url: string; browser_download_url: stri
   }
 
   const bridge = (window as unknown as { AndroidBridge?: { downloadFile?: (u: string, f: string, t: string) => void } }).AndroidBridge;
+  logDebug('info', 'download', `开始下载资产: ${asset.name} url=${asset.url}`);
   if (bridge?.downloadFile) {
     bridge.downloadFile(asset.url, asset.name, token);
+    logDebug('info', 'download', `已交给原生下载: ${asset.name}`);
     toast.success(`开始下载 ${asset.name}`);
     return;
   }
 
   window.open(asset.browser_download_url, '_blank', 'noopener,noreferrer');
+  logDebug('info', 'download', `浏览器兜底打开: ${asset.name}`);
   toast.success(`已在新标签页中打开 ${asset.name} 的下载链接`);
 }
 
@@ -387,6 +391,7 @@ function ArtifactDownloadButton({ art, owner, repo }: { art: GitHubArtifact; own
         AndroidBridge?: { downloadFile?: (u: string, f: string, t: string) => void }
       }).AndroidBridge;
       if (bridge?.downloadFile) {
+        logDebug('info', 'download', `开始下载归档: ${art.name}.zip url=${art.archive_download_url}`);
         bridge.downloadFile(art.archive_download_url, `${art.name}.zip`, token);
         toast.success(`开始下载 ${art.name}.zip`);
         return;

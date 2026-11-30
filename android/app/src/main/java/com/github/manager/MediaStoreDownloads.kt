@@ -56,6 +56,7 @@ object MediaStoreDownloads {
         var existing = existingNames(resolver)
         var candidate = FileUtils.resolveFileName(fileName, existing)
         var lastError: Exception? = null
+        DebugLog.info("download", "落库候选: 原名=$fileName 现有占用=${existing.size} 候选=$candidate")
 
         repeat(MAX_INSERT_RETRY) {
             val values = ContentValues().apply {
@@ -66,18 +67,24 @@ object MediaStoreDownloads {
             try {
                 val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
                     ?: throw IOException("无法创建 MediaStore 记录")
+                DebugLog.info("download", "落库成功: $candidate")
                 return candidate to uri
             } catch (e: Exception) {
                 lastError = e
                 val msg = e.message ?: ""
                 val isUniqueConflict = msg.contains("2067") || msg.contains("UNIQUE", ignoreCase = true)
-                if (!isUniqueConflict) throw e
+                if (!isUniqueConflict) {
+                    DebugLog.error("download", "落库失败: $candidate — ${e.message}")
+                    throw e
+                }
+                DebugLog.warn("download", "2067/UNIQUE 冲突，换名重试: $candidate")
                 // 查询可能漏算：把上一候选名也计入占用，继续递增下一个候选名
                 existing = existingNames(resolver) + candidate
                 candidate = FileUtils.resolveFileName(candidate, existing)
             }
         }
 
+        DebugLog.error("download", "落库重试耗尽: ${lastError?.message}")
         throw IOException("无法在下载目录保存: ${lastError?.message}")
     }
 }

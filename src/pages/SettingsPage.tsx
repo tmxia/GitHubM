@@ -44,8 +44,12 @@ import {
   LayoutDashboard,
   Globe,
   Bell,
-  ChevronUp
-} from 'lucide-react';;
+  ChevronUp,
+  Bug,
+  ScrollText,
+  Copy,
+  Download
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -100,8 +104,13 @@ import {
 , getColorPaletteCollapsed, setColorPaletteCollapsed ,
   getNotificationCollapsed, setNotificationCollapsed,
   getFeaturesCollapsed, setFeaturesCollapsed,
-  getMiscCollapsed, setMiscCollapsed
+  getMiscCollapsed, setMiscCollapsed,
+  getDebugUnlocked, setDebugUnlocked
 } from '@/lib/preferences';
+import {
+  logDebug, getDebugLogs, clearDebugLogs, formatDebugLogs, debugLogFileName,
+} from '@/lib/debugLog';
+import { triggerBlobDownload } from '@/lib/blobDownload';
 import { updateUserProfile } from '@/services/github';
 import type { GitHubRepo, GitHubWorkflow } from '@/types/types';
 import { getUserRepos, getWorkflows } from '@/services/github';
@@ -140,9 +149,23 @@ interface SectionGroupProps {
   collapsed: boolean;
   onToggle: (id: string) => void;
   danger?: boolean;
+  onLongPress?: () => void;
 }
 
-function SectionGroup({ id, title, icon, children, collapsed, onToggle, danger }: SectionGroupProps) {
+function SectionGroup({ id, title, icon, children, collapsed, onToggle, danger, onLongPress }: SectionGroupProps) {
+  const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const startLongPress = () => {
+    if (!onLongPress) return;
+    longPressTimer.current = setTimeout(() => onLongPress(), 600);
+  };
+  const cancelLongPress = () => {
+    if (longPressTimer.current) {
+      clearTimeout(longPressTimer.current);
+      longPressTimer.current = null;
+    }
+  };
+
   return (
     <div className={cn(
       'border rounded-xl overflow-hidden',
@@ -151,6 +174,10 @@ function SectionGroup({ id, title, icon, children, collapsed, onToggle, danger }
       <button
         type="button"
         onClick={() => onToggle(id)}
+        onTouchStart={startLongPress}
+        onTouchEnd={cancelLongPress}
+        onTouchCancel={cancelLongPress}
+        onTouchMove={cancelLongPress}
         className={cn(
           'w-full flex items-center justify-between px-5 py-4 transition-colors',
           'bg-card hover:bg-secondary/50',
@@ -426,6 +453,55 @@ export default function SettingsPage() {
   const [fileTimeEnabled, setFileTimeEnabled] = useState(() => getFeatureFlag(FEATURE_FLAGS.fileTime));
   const [sortIncludeDirs, setSortIncludeDirs] = useState(() => getFeatureFlag(FEATURE_FLAGS.sortIncludeDirs, false));
   const [showFileSize, setShowFileSize] = useState(() => getFeatureFlag(FEATURE_FLAGS.showFileSize));
+  const [debugUnlocked, setDebugUnlockedState] = useState(() => getDebugUnlocked());
+  const [debugEnabled, setDebugEnabled] = useState(() => getFeatureFlag(FEATURE_FLAGS.debugMode, false));
+  const [debugLogOpen, setDebugLogOpen] = useState(false);
+  const [debugLogText, setDebugLogText] = useState('');
+
+  const handleAboutLongPress = useCallback(() => {
+    if (getDebugUnlocked()) return;
+    setDebugUnlocked(true);
+    setDebugUnlockedState(true);
+    toast.success(t('调试模式已解锁'));
+  }, [t]);
+
+  type DebugBridge = {
+    AndroidBridge?: {
+      getDebugLogs?: () => string;
+      clearDebugLogs?: () => void;
+    };
+  };
+
+  const refreshDebugLog = useCallback(() => {
+    const bridge = (window as unknown as DebugBridge).AndroidBridge;
+    const native = bridge?.getDebugLogs?.() ?? undefined;
+    setDebugLogText(formatDebugLogs(native));
+  }, []);
+
+  const handleCopyDebugLog = useCallback(async () => {
+    try {
+      await navigator.clipboard.writeText(debugLogText);
+      toast.success(t('已复制'));
+    } catch {
+      toast.error(t('复制失败'));
+    }
+  }, [debugLogText, t]);
+
+  const handleDownloadDebugLog = useCallback(() => {
+    triggerBlobDownload(
+      new Blob([debugLogText], { type: 'text/plain;charset=utf-8' }),
+      debugLogFileName()
+    );
+    toast.success(t('已下载到系统下载目录'));
+  }, [debugLogText, t]);
+
+  const handleClearDebugLog = useCallback(() => {
+    clearDebugLogs();
+    const bridge = (window as unknown as DebugBridge).AndroidBridge;
+    bridge?.clearDebugLogs?.();
+    refreshDebugLog();
+    toast.success(t('日志已清空'));
+  }, [refreshDebugLog, t]);
 
   const [boardMode, setBoardMode] = useState<CompileBoardMode>(() => getCompileBoardMode());
   const [boardSmartCount, setBoardSmartCount] = useState(() => getCompileBoardSmartCount());
@@ -1460,6 +1536,43 @@ const [notifyDownload, setNotifyDownload] = useState(() => {
                 onClick={(e) => e.stopPropagation()}
               />
             </button>
+            {debugUnlocked && (
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !debugEnabled;
+                  setDebugEnabled(next);
+                  setFeatureFlag(FEATURE_FLAGS.debugMode, next);
+                }}
+                className="w-full flex items-center justify-between gap-3 p-3 rounded-lg border border-border hover:bg-secondary/50 transition-colors text-left"
+              >
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-medium text-foreground">{t('调试模式')}</p>
+                  <p className="text-xs text-muted-foreground mt-0.5">{t('采集核心与产物下载日志，供导出排查')}</p>
+                </div>
+                <Switch
+                  checked={debugEnabled}
+                  onCheckedChange={(v) => {
+                    setDebugEnabled(v);
+                    setFeatureFlag(FEATURE_FLAGS.debugMode, v);
+                  }}
+                  onClick={(e) => e.stopPropagation()}
+                />
+              </button>
+            )}
+            {debugUnlocked && debugEnabled && (
+              <button
+                type="button"
+                onClick={() => setDebugLogOpen(true)}
+                className="w-full flex items-center justify-between gap-3 p-3 rounded-lg border border-border hover:bg-secondary/50 transition-colors text-left"
+              >
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-medium text-foreground">{t('查看调试日志')}</p>
+                  <p className="text-xs text-muted-foreground mt-0.5">{t('复制或下载到系统下载目录')}</p>
+                </div>
+                <ChevronRight className="w-4 h-4 text-muted-foreground" />
+              </button>
+            )}
                 </div>
               </div>
 
@@ -1698,6 +1811,7 @@ const [notifyDownload, setNotifyDownload] = useState(() => {
         icon={<Info className="w-4 h-4" />}
         collapsed={collapsed['danger'] ?? true}
         onToggle={toggleSection}
+        onLongPress={handleAboutLongPress}
       >
         <div>
           <p className="text-xs font-medium text-muted-foreground mb-2">{t('settings.about')}</p>
@@ -1797,6 +1911,28 @@ const [notifyDownload, setNotifyDownload] = useState(() => {
       </SectionGroup>
 
       {user && <EditProfileDialog open={editOpen} onOpenChange={setEditOpen} />}
+
+      <Dialog open={debugLogOpen} onOpenChange={(o) => { setDebugLogOpen(o); if (o) refreshDebugLog(); }}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>{t('调试日志')}</DialogTitle>
+          </DialogHeader>
+          <div className="max-h-[50vh] overflow-y-auto rounded-lg bg-secondary/40 border border-border p-3">
+            <pre className="text-xs font-mono whitespace-pre-wrap break-all text-foreground">{debugLogText}</pre>
+          </div>
+          <DialogFooter className="gap-2">
+            <Button variant="outline" size="sm" onClick={handleClearDebugLog}>
+              <Trash2 className="w-3.5 h-3.5 mr-1.5" />{t('清空')}
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => void handleCopyDebugLog()}>
+              <Copy className="w-3.5 h-3.5 mr-1.5" />{t('复制')}
+            </Button>
+            <Button size="sm" onClick={handleDownloadDebugLog}>
+              <Download className="w-3.5 h-3.5 mr-1.5" />{t('下载')}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
     <Dialog open={pickerOpen} onOpenChange={setPickerOpen}>
       <DialogContent

@@ -43,6 +43,7 @@ object FastDownloader {
             .replace(Regex("[/\\\\:*?\"<>|]"), "_")
             .trim()
             .takeIf { it.isNotBlank() } ?: "download_${System.currentTimeMillis()}"
+        DebugLog.info("download", "开始下载: $safeFileName url=$originalUrl")
 
         val notificationManager = NotificationManagerCompat.from(context)
         val channelId = "fast_download_channel"
@@ -264,6 +265,7 @@ object FastDownloader {
             }
 
             val finalUri = moveToDownloads(context, cacheFile, safeFileName)
+            DebugLog.info("download", "下载完成: $safeFileName -> $finalUri")
             cacheFile.delete()
 
             val ext = File(safeFileName).extension.lowercase()
@@ -299,7 +301,8 @@ object FastDownloader {
 
         } catch (e: Exception) {
             e.printStackTrace()
-            
+            DebugLog.error("download", "下载异常: $safeFileName — ${e.message}")
+
             val resumeIntent = Intent(context, MainActivity::class.java).apply {
                 action = "ACTION_RESUME_DOWNLOAD"
                 putExtra("url", originalUrl)

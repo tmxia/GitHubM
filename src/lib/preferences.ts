@@ -13,6 +13,7 @@ export const FEATURE_FLAGS = {
   dashboardFeed: 'dashboard_feed',
   dashboardRecentActivity: 'dashboard_recent_activity',
   dashboardHeatmap: 'dashboard_heatmap',
+  debugMode: 'debug_mode',
 } as const;
 
 export type FeatureFlagKey = typeof FEATURE_FLAGS[keyof typeof FEATURE_FLAGS];
@@ -31,6 +32,18 @@ export function setFeatureFlag(key: FeatureFlagKey, value: boolean): void {
 export function subscribeFeatureFlags(cb: () => void): () => void {
   window.addEventListener('feature-flags-changed', cb);
   return () => window.removeEventListener('feature-flags-changed', cb);
+}
+
+
+/** 调试开关解锁标记：默认隐藏，仅长按「关于应用」后在杂项组显示调试模式开关。 */
+const DEBUG_UNLOCKED_KEY = 'debug_unlocked';
+
+export function getDebugUnlocked(): boolean {
+  return lsGet(DEBUG_UNLOCKED_KEY) === 'true';
+}
+
+export function setDebugUnlocked(unlocked: boolean): void {
+  lsSet(DEBUG_UNLOCKED_KEY, unlocked ? 'true' : 'false');
 }
 
 
