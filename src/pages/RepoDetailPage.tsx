@@ -104,6 +104,11 @@ export default function RepoDetailPage() {
     }
   }, [owner, repoName, location.key, refreshKey]);
   const navigate = useNavigate();
+  const fromStarred = location.state?.fromList === '/starred';
+  const backToList = () => {
+    if (fromStarred) navigate(-1);
+    else navigate('/repos');
+  };
   const { user: currentUser } = useAuth();
 
   // 挂载前同步读详情缓存：从产物/子页面返回命中时首帧即渲染真实标题，避免先闪骨架再切换
@@ -403,9 +408,9 @@ export default function RepoDetailPage() {
         <Button
           variant="outline"
           className="mt-4 border-border hover:bg-secondary"
-          onClick={() => navigate('/repos')}
+          onClick={backToList}
         >
-          {i18n.t('返回仓库列表')}</Button>
+          {i18n.t(fromStarred ? '返回我的收藏' : '返回仓库列表')}</Button>
       </div>
     );
   }
@@ -447,9 +452,9 @@ export default function RepoDetailPage() {
           <button
             type="button"
             className="hover:text-accent transition-colors"
-            onClick={() => navigate('/repos')}
+            onClick={backToList}
           >
-            {i18n.t('仓库')}</button>
+            {i18n.t(fromStarred ? '我的收藏' : '仓库')}</button>
           <ChevronRight className="w-3 h-3" />
           <span className="text-foreground truncate">{repo.full_name}</span>
         </div>

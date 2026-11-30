@@ -305,7 +305,7 @@ export default function StarredPage() {
                       onClick={() => {
                         ssSet('starred_is_returning', '1');
                         saveListScroll(SCROLL_KEY);
-                        navigate(`/repos/${repo.full_name}`);
+                        navigate(`/repos/${repo.full_name}`, { state: { fromList: '/starred' } });
                       }}
                     >
                       <div className="flex items-center gap-2 min-w-0">
