@@ -340,7 +340,7 @@ function parseLinkHeader(link: string): Record<string, string> {
 async function requestWithPagination<T>(
   path: string,
   options: RequestInit = {}
-): Promise<{ data: T[]; hasNextPage: boolean; totalCount?: number }> {
+): Promise<{ data: T[]; hasNextPage: boolean; totalCount?: number; lastPage?: number }> {
   const url = path.startsWith('http') ? path : `${BASE_URL}${path}`;
   const method = (options.method ?? 'GET').toUpperCase();
 
@@ -372,7 +372,9 @@ async function requestWithPagination<T>(
       const data = await response.json() as T[];
       const linkHeader = response.headers.get('Link');
       const links = linkHeader ? parseLinkHeader(linkHeader) : {};
-      const result = { data, hasNextPage: !!links.next };
+      const lastPage = Number(links.last?.match(/[?&]page=(\d+)(?:&|$)/)?.[1]);
+      const result = { data, hasNextPage: !!links.next,
+        ...(Number.isSafeInteger(lastPage) && lastPage > 0 ? { lastPage } : {}) };
       if (!fresh) setCached(cacheKey, result);
       return result;
     };
@@ -737,9 +739,10 @@ export async function getPullRequests(
     base?: string;
     head?: string;
     fresh?: boolean;
+    signal?: AbortSignal;
   } = {},
   opts: { fresh?: boolean } = {}
-): Promise<{ data: GitHubPullRequest[]; hasNextPage: boolean }> {
+): Promise<{ data: GitHubPullRequest[]; hasNextPage: boolean; lastPage?: number }> {
   const {
     state = 'open',
     sort = 'created',
@@ -760,8 +763,24 @@ export async function getPullRequests(
   const fresh = opts.fresh || params.fresh;
   return requestWithPagination<GitHubPullRequest>(
     `/repos/${owner}/${repo}/pulls?${queryParams.toString()}`,
-    fresh ? { cache: 'no-store' } : undefined
+    fresh ? { cache: 'no-store', signal: params.signal } : { signal: params.signal }
   );
+}
+
+/** 统计仓库当前开放的 PR 数量；优先用末页页码推断，缺 Link 头时逐页累加。 */
+export async function getOpenPullRequestCount(owner: string, repo: string, signal?: AbortSignal): Promise<number> {
+  const first = await getPullRequests(owner, repo, { state: 'open', per_page: 1, signal });
+  if (!first.hasNextPage) return first.data.length;
+  if (first.lastPage) return first.lastPage;
+  let count = 0;
+  let page = 1;
+  do {
+    const result = await getPullRequests(owner, repo, { state: 'open', per_page: 100, page, signal });
+    count += result.data.length;
+    if (!result.hasNextPage) return count;
+    page++;
+  } while (!signal?.aborted);
+  throw new DOMException('Aborted', 'AbortError');
 }
 
 export async function getPullRequest(
@@ -1212,14 +1231,58 @@ export async function getRepoContents(
   repo: string,
   path = '',
   ref?: string,
-  opts: { fresh?: boolean } = {}
+  opts: { fresh?: boolean; signal?: AbortSignal } = {}
 ): Promise<GitHubContent | GitHubContent[]> {
   const qp = ref ? `?ref=${encodeURIComponent(ref)}` : '';
   const t = opts.fresh ? (ref ? `&_t=${Date.now()}` : `?_t=${Date.now()}`) : '';
   const encodedPath = path ? `/${path.split('/').map(encodeURIComponent).join('/')}` : '';
   return request<GitHubContent | GitHubContent[]>(
-    `/repos/${owner}/${repo}/contents${encodedPath}${qp}${t}`
+    `/repos/${owner}/${repo}/contents${encodedPath}${qp}${t}`,
+    opts.signal ? { signal: opts.signal } : undefined
   );
+}
+
+/** 以 raw 形式读取仓库文件，返回原始 Response（供预览模块有界读取，不做 JSON/Base64 解码）。 */
+export async function getRepoFileRaw(
+  owner: string,
+  repo: string,
+  path: string,
+  ref?: string,
+  signal?: AbortSignal,
+): Promise<Response> {
+  const query = ref ? `?ref=${encodeURIComponent(ref)}` : '';
+  const encodedPath = path.split('/').map(encodeURIComponent).join('/');
+  const headers: Record<string, string> = {
+    ...(buildHeaders() as Record<string, string>),
+    Accept: 'application/vnd.github.raw+json',
+  };
+  const response = await fetchWithRetry(
+    `${BASE_URL}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/${encodedPath}${query}`,
+    { signal, headers },
+  );
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return response;
+}
+
+/** 以 raw 形式读取 Git blob（按 sha），返回原始 Response；不走 raw.githubusercontent.com 以规避 CORS 预检。 */
+export async function getGitBlobRaw(
+  owner: string,
+  repo: string,
+  sha: string,
+  token: string,
+  signal: AbortSignal,
+): Promise<Response> {
+  const headers: Record<string, string> = {
+    Accept: 'application/vnd.github.raw+json',
+    'X-GitHub-Api-Version': '2022-11-28',
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  };
+  const response = await fetchWithRetry(
+    `${BASE_URL}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/blobs/${encodeURIComponent(sha)}`,
+    { signal, headers, cache: 'no-store' },
+  );
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return response;
 }
 
 export async function getReadme(
@@ -1369,8 +1432,8 @@ export async function getRepoLatestRun(
 export async function getWorkflowRuns(
   owner: string,
   repo: string,
-  params: { workflow_id?: number | string; status?: string; per_page?: number; page?: number } = {},
-  opts: { fresh?: boolean } = {}
+  params: { workflow_id?: number | string; status?: string; per_page?: number; page?: number; fresh?: boolean; signal?: AbortSignal } = {},
+  opts: { fresh?: boolean; signal?: AbortSignal } = {}
 ): Promise<{ total_count: number; workflow_runs: import('@/types/types').GitHubWorkflowRun[] }> {
   const { workflow_id, status, per_page = 20, page = 1 } = params;
   const base = workflow_id
@@ -1379,8 +1442,8 @@ export async function getWorkflowRuns(
   const qs = new URLSearchParams({ per_page: String(per_page), page: String(page) });
   if (status) qs.set('status', status);
 
-  if (opts.fresh) qs.set('_t', String(Date.now()));
-  return request(`${base}?${qs}`);
+  if (opts.fresh || params.fresh) qs.set('_t', String(Date.now()));
+  return request(`${base}?${qs}`, opts.signal ? { signal: opts.signal } : undefined);
 }
 
 export async function getWorkflowRun(

@@ -42,6 +42,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import {
   getRepo,
+  getOpenPullRequestCount,
   getReadme,
   getFileContent,
   getCommits,
@@ -122,6 +123,7 @@ export default function RepoDetailPage() {
   const [languages, setLanguages] = useState<Record<string, number>>(bootDetail?.languages ?? {});
   const [starred, setStarred] = useState(!!bootDetail?.starred);
   const [openIssueCount, setOpenIssueCount] = useState<number | null>(null);
+  const [openPulls, setOpenPulls] = useState<{ repository: string; count: number } | null>(null);
   const [loading, setLoading] = useState(bootDetail == null);
   const [metaLoading, setMetaLoading] = useState(false);
   const [starring, setStarring] = useState(false);
@@ -138,6 +140,15 @@ export default function RepoDetailPage() {
   const isOwner = !!(currentUser && owner && currentUser.login.toLowerCase() === owner.toLowerCase());
   const canAdmin = isOwner || !!repo?.permissions?.admin;
   const canPush  = canAdmin || !!repo?.permissions?.push;
+
+  useEffect(() => {
+    if (!owner || !repoName) return;
+    const controller = new AbortController();
+    void getOpenPullRequestCount(owner, repoName, controller.signal).then(count => {
+      if (!controller.signal.aborted) setOpenPulls({ repository: `${owner}/${repoName}`, count });
+    }).catch(() => { /* PR 计数不可用时导航仍可用 */ });
+    return () => controller.abort();
+  }, [owner, repoName]);
 
   useEffect(() => {
     return () => {
@@ -639,7 +650,7 @@ export default function RepoDetailPage() {
           { label: i18n.t('产物下载'),        icon: Package,        path: 'artifacts',     count: null,                   permission: 'read' as const },
           { label: i18n.t('Pages 部署'),      icon: Globe,          path: 'pages',         count: null,                   permission: 'push' as const },
           { label: 'Issues',          icon: AlertCircle,    path: 'issues',        count: openIssueCount, permission: 'read' as const },
-          { label: 'Pull Requests',   icon: GitPullRequest, path: 'pulls',         count: null,                   permission: 'read' as const },
+          { label: 'Pull Requests',   icon: GitPullRequest, path: 'pulls',         count: openPulls?.repository === `${owner}/${repoName}` ? openPulls.count : null, permission: 'read' as const },
           { label: i18n.t('提交历史'),        icon: Clock,          path: 'commits',       count: null,                   permission: 'read' as const },
           { label: canPush ? i18n.t('分支管理') : i18n.t('分支浏览'), icon: GitBranch, path: 'branches', count: null, permission: 'read' as const },
           { label: 'Actions',         icon: Play,           path: 'actions',       count: null,                   permission: 'read' as const },

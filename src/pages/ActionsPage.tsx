@@ -40,6 +40,7 @@ import {
   FileCode2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { confirmAction } from '@/components/ui/confirm-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Input } from '@/components/ui/input';
@@ -918,6 +919,9 @@ export default function ActionsPage() {
   const [hasMore, setHasMore] = useState(false);
   const [triggering, setTriggering] = useState<number | null>(null);
   const [triggerDialog, setTriggerDialog] = useState<GitHubWorkflow | null>(null);
+  const [deletingRun, setDeletingRun] = useState<number | null>(null);
+  const pendingRunDeletion = useRef(false);
+  const canDeleteRuns = canManageGHCR;
 
   const prefetchRef = useRef<Map<number, Promise<{ branches: string[]; inputs: WorkflowInput[] }>>>(new Map());
 
@@ -1180,6 +1184,30 @@ export default function ActionsPage() {
       setLoadingRuns(false);
     }
   }, [owner, repo, selectedWorkflow, statusFilter]);
+
+  const handleDeleteRun = async (run: GitHubWorkflowRun) => {
+    if (!owner || !repo || !canDeleteRuns || pendingRunDeletion.current) return;
+    pendingRunDeletion.current = true;
+    try {
+      const confirmed = await confirmAction({
+        title: i18n.t('删除运行记录'),
+        description: i18n.t('确定永久删除 {{name}} #{{number}}？', {
+          name: run.name, number: run.run_number,
+        }),
+      });
+      if (!confirmed) return;
+      setDeletingRun(run.id);
+      await deleteWorkflowRun(owner, repo, run.id);
+      setRuns(previous => previous.filter(item => item.id !== run.id));
+      void loadRuns(1, false, true, true);
+      toast.success(i18n.t('运行记录已删除'));
+    } catch (error) {
+      toast.error(`${i18n.t('删除运行记录失败')}${error instanceof Error ? `: ${error.message}` : ''}`);
+    } finally {
+      pendingRunDeletion.current = false;
+      setDeletingRun(null);
+    }
+  };
 
   useEffect(() => { loadRuns(1); }, [loadRuns]);
 
@@ -1692,6 +1720,20 @@ export default function ActionsPage() {
                                 {i18n.t('停止运行')}
                               </TooltipContent>
                             </Tooltip>
+                          )}
+                          {canDeleteRuns && (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="w-7 h-7 shrink-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                              aria-label={i18n.t('删除运行记录 #{{number}}', { number: run.run_number })}
+                              title={i18n.t('删除运行记录')}
+                              disabled={deletingRun !== null}
+                              onClick={(e) => { e.stopPropagation(); void handleDeleteRun(run); }}
+                            >
+                              {deletingRun === run.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />}
+                            </Button>
                           )}
                         </div>
                       );

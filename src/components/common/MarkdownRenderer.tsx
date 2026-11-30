@@ -5,6 +5,8 @@ import remarkGfm from 'remark-gfm';
 import rehypeHighlight from 'rehype-highlight';
 import rehypeRaw from 'rehype-raw';
 import { useNavigate } from 'react-router-dom';
+import IssueVideoAttachment from '@/components/common/IssueVideoAttachment';
+import { getIssueVideoAttachment } from '@/lib/repoFilePreview';
 
 export interface RepoLinkContext {
   branch?: string;
@@ -26,6 +28,8 @@ interface MarkdownRendererProps {
   className?: string;
 
   repoContext?: RepoLinkContext;
+  /** 命中 issue 视频附件链接时，在正文内联播放该视频 */
+  inlineIssueVideos?: boolean;
 }
 
 const ABSOLUTE_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
@@ -158,7 +162,7 @@ export function resolveMarkdownImage(src: string | undefined, ctx?: RepoLinkCont
   return rawFileUrl(ctx, resolved);
 }
 
-export default function MarkdownRenderer({ content, className, repoContext, onLinkClick, onAnchor, onAnchorClick }: MarkdownRendererProps) {
+export default function MarkdownRenderer({ content, className, repoContext, inlineIssueVideos, onLinkClick, onAnchor, onAnchorClick }: MarkdownRendererProps) {
   const navigate = useNavigate();
 
   return (
@@ -180,6 +184,19 @@ export default function MarkdownRenderer({ content, className, repoContext, onLi
 
           a: ({ href, children, node: _node, ...props }) => {
             const rawHref = typeof href === 'string' ? href : undefined;
+
+            // Issue 视频附件：命中则内联播放器，下方保留原链接。
+            const video = inlineIssueVideos && repoContext
+              ? getIssueVideoAttachment(rawHref, repoContext.owner, repoContext.repo)
+              : null;
+            if (video && repoContext) {
+              return (
+                <>
+                  <IssueVideoAttachment key={video.url} owner={repoContext.owner} repo={repoContext.repo} media={video} />
+                  <a href={video.url} target="_blank" rel="noopener noreferrer">{children}</a>
+                </>
+              );
+            }
 
             // 页内锚点优先：`#issuecomment-123`，交给宿主处理，避免在 app 内跳出到浏览器。
             // 这里只做「能不能处理」的纯判断，真正跳转放到 onClick，

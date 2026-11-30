@@ -32,7 +32,6 @@ import {
   ClipboardCopy,
   Link,
   FileEdit,
-  Image as ImageIcon,
   Search,
   ArrowUpNarrowWide,
   ArrowUpDown,
@@ -124,14 +123,17 @@ import {
   deleteFileContent,
   getFileInfo,
   deleteFolderContents,
+  getRepoFileRaw,
 } from '@/services/github';
 import { clearEditorDraft, readEditorDraft, saveEditorDraft, type EditorDraft } from '@/lib/editorDraft';
 import { EditorDraftsDialog } from '@/components/code/EditorDraftsDialog';
+import RepoFilePreview from '@/components/code/RepoFilePreview';
 import { useAuth } from '@/contexts/AuthContext';
 import type { GitHubContent, GitHubBranch } from '@/types/types';
 import { toast } from 'sonner';
-import { decodeBase64Content, copyToClipboard } from '@/lib/utils';
-import { getFileIconInfo, isImageFile } from '@/components/common/FileIcon';
+import { copyToClipboard } from '@/lib/utils';
+import { getFileIconInfo } from '@/components/common/FileIcon';
+import { decodePreviewText, FilePreviewTooLargeError, getPreviewMedia, isKnownBinaryFile, MAX_TEXT_PREVIEW_BYTES, readRepoPreviewBlob } from '@/lib/repoFilePreview';
 import i18n from "@/i18n";
 import { useRepoPermissions } from '@/hooks/use-repo-permissions';
 
@@ -205,17 +207,6 @@ function formatFileSize(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(2)} MB`;
 }
 
-function base64ToDataUri(base64: string, filename: string): string {
-  const ext = filename.split('.').pop()?.toLowerCase() || '';
-  const mimeMap: Record<string, string> = {
-    jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png',
-    gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml',
-    bmp: 'image/bmp', ico: 'image/x-icon',
-  };
-  const mime = mimeMap[ext] || 'image/png';
-  return `data:${mime};base64,${base64}`;
-}
-
 function FileItemIcon({ filename, isDir, isOpen = false, size = 'w-4 h-4' }: {
   filename: string;
   isDir: boolean;
@@ -277,7 +268,8 @@ export default function CodeBrowserPage() {
   const [sortIncludeDirs, setSortIncludeDirs] = useState(() => getFeatureFlag(FEATURE_FLAGS.sortIncludeDirs, false));
   const [showFileSize, setShowFileSize] = useState(() => getFeatureFlag(FEATURE_FLAGS.showFileSize));
   const [fileContent, setFileContent] = useState<string | null>(null);
-  const [fileBase64, setFileBase64] = useState<string | null>(null);
+  const [previewMessage, setPreviewMessage] = useState<string>();
+  const [fileLoadError, setFileLoadError] = useState(false);
   const [currentFile, setCurrentFile] = useState<GitHubContent | null>(null);
   const [branches, setBranches] = useState<GitHubBranch[]>([]);
   const [currentBranch, setCurrentBranch] = useState<string>('');
@@ -362,8 +354,6 @@ export default function CodeBrowserPage() {
   const [isDragging, setIsDragging] = useState(false);
   const uploadInputRef = useRef<HTMLInputElement>(null);
 
-  const currentIsImage = currentFile ? isImageFile(currentFile.name) : false;
-
   const [treeRefreshKey, setTreeRefreshKey] = useState(0);
   const [treeOpen, setTreeOpen] = useState(false);
   const [treeVisible, setTreeVisible] = useState(true);
@@ -373,7 +363,8 @@ export default function CodeBrowserPage() {
     if (!owner || !repo || !currentBranch) return;
     setLoading(true);
     setFileContent(null);
-    setFileBase64(null);
+    setPreviewMessage(undefined);
+    setFileLoadError(false);
     setCurrentFile(null);
     setEditorFullscreen(false);
     setActionMode(null);
@@ -402,81 +393,98 @@ export default function CodeBrowserPage() {
         }
       } else {
         setCurrentFile(data);
-        if (data.content && data.encoding === 'base64') {
-          const raw = data.content.replace(/\n/g, '');
-
-          const sizeBytes = Math.floor(raw.length * 0.75);
-          const MAX_EDIT_SIZE = 1.5 * 1024 * 1024;
-          if (sizeBytes > MAX_EDIT_SIZE) {
-            const mb = (sizeBytes / 1024 / 1024).toFixed(2);
-            toast.warning(
-              `${i18n.t('文件过大')}（${mb}MB），${i18n.t('请下载后使用外部编辑器查看')}`,
-              {
-                action: data.download_url
-                  ? {
-                      label: i18n.t('下载'),
-                      onClick: () => {
-                        downloadCodeFile(data.download_url!, data.name, token ?? '').catch(() => {
-                          toast.error(i18n.t('下载失败'));
-                        });
-                      },
-                    }
-                  : undefined,
-                duration: 8000,
-              }
-            );
-            setCurrentFile(data);
-            setFileContent(i18n.t('（文件过大，未加载内容，请下载后查看）'));
-            return;
-          }
-          setFileBase64(raw);
-          if (!isImageFile(data.name)) {
-            const decoded = decodeBase64Content(data.content);
-            setFileContent(decoded);
-            const draft = readEditorDraft(owner, repo, currentBranch, data.path);
-            const draftText = draft?.content.replace(/\r\n?/g, '\n');
-            const restored = draft && draftText !== decoded.replace(/\r\n?/g, '\n') ? draft : null;
-            setEditContent(restored ? draftText ?? decoded : decoded);
-            setCommitMsg(restored?.commitMessage || `Update ${data.name}`);
-            setDraftRestored(restored);
-
-            if (actionParam === 'rename') {
-              setActionMode('rename');
-              setActionTarget(data);
-              setRenameTo(data.name);
-              setCommitMsg(`Rename ${data.name}`);
-            } else if (actionParam === 'move') {
-              setActionMode('move');
-              setActionTarget(data);
-              setMoveTo(data.path);
-              setCommitMsg(`Move ${data.name}`);
-            } else if (actionParam === 'delete' || actionParam === 'delete-file') {
-              setActionMode('delete-file');
-              setActionTarget(data);
-              setCommitMsg(`Delete ${data.name}`);
-            } else if (actionParam === 'view') {
-
-              setActionMode('edit');
-              setEditorReadOnly(true);
-              setEditorFullscreen(window.innerWidth < 768);
-            } else {
-
-              setActionMode('edit');
-              setEditorReadOnly(false);
-              setEditorFullscreen(window.innerWidth < 768);
-            }
-          }
-        } else {
+        // 媒体 / PDF / 二进制：交给 RepoFilePreview 内联预览，不进入文本编辑器
+        if ((data.type !== 'file' && data.type !== 'symlink') || getPreviewMedia(data.name) || isKnownBinaryFile(data.name)) return;
+        if (!data.content || data.encoding !== 'base64') {
           setFileContent(i18n.t('（无法解码文件内容）'));
+          return;
+        }
+        const raw = data.content.replace(/\s/g, '');
+
+        const sizeBytes = Math.floor(raw.length * 0.75);
+        const MAX_EDIT_SIZE = 1.5 * 1024 * 1024;
+        if (sizeBytes > MAX_EDIT_SIZE) {
+          const mb = (sizeBytes / 1024 / 1024).toFixed(2);
+          toast.warning(
+            `${i18n.t('文件过大')}（${mb}MB），${i18n.t('请下载后使用外部编辑器查看')}`,
+            {
+              action: data.download_url
+                ? {
+                    label: i18n.t('下载'),
+                    onClick: () => {
+                      downloadCodeFile(data.download_url!, data.name, token ?? '').catch(() => {
+                        toast.error(i18n.t('下载失败'));
+                      });
+                    },
+                  }
+                : undefined,
+              duration: 8000,
+            }
+          );
+          setFileContent(i18n.t('（文件过大，未加载内容，请下载后查看）'));
+          return;
+        }
+
+        let decoded: ReturnType<typeof decodePreviewText>;
+        try {
+          const blob = await readRepoPreviewBlob(
+            data,
+            () => getRepoFileRaw(owner, repo, data.path, currentBranch),
+            MAX_TEXT_PREVIEW_BYTES,
+          );
+          decoded = decodePreviewText(await blob.arrayBuffer());
+        } catch (err) {
+          if (err instanceof FilePreviewTooLargeError) setPreviewMessage(i18n.t('文件过大，请下载后查看'));
+          else setFileLoadError(true);
+          return;
+        }
+        if (!decoded) {
+          setFileContent(i18n.t('（无法解码文件内容）'));
+          return;
+        }
+        const source = decoded.text.replace(/\r\n?/g, '\n');
+        setFileContent(source);
+        const draft = readEditorDraft(owner, repo, currentBranch, data.path);
+        const draftText = draft?.content.replace(/\r\n?/g, '\n');
+        const restored = draft && draftText !== source ? draft : null;
+        setEditContent(restored ? draftText ?? source : source);
+        setCommitMsg(restored?.commitMessage || `Update ${data.name}`);
+        setDraftRestored(restored);
+
+        if (actionParam === 'rename') {
+          setActionMode('rename');
+          setActionTarget(data);
+          setRenameTo(data.name);
+          setCommitMsg(`Rename ${data.name}`);
+        } else if (actionParam === 'move') {
+          setActionMode('move');
+          setActionTarget(data);
+          setMoveTo(data.path);
+          setCommitMsg(`Move ${data.name}`);
+        } else if (actionParam === 'delete' || actionParam === 'delete-file') {
+          setActionMode('delete-file');
+          setActionTarget(data);
+          setCommitMsg(`Delete ${data.name}`);
+        } else if (actionParam === 'view') {
+
+          setActionMode('edit');
+          setEditorReadOnly(true);
+          setEditorFullscreen(window.innerWidth < 768);
+        } else {
+
+          setActionMode('edit');
+          setEditorReadOnly(false);
+          setEditorFullscreen(window.innerWidth < 768);
         }
       }
     } catch (err) {
-      toast.error(i18n.t('加载文件内容失败'));
+      if (err instanceof FilePreviewTooLargeError) setPreviewMessage(i18n.t('文件过大，请下载后查看'));
+      else setFileLoadError(true);
       console.error(err);
     } finally {
       setLoading(false);
     }
-  }, [owner, repo, filePath, currentBranch]);
+  }, [owner, repo, filePath, currentBranch, token]);
 
   useEffect(() => {
     if (!canPush && selectionMode) {
@@ -1085,7 +1093,7 @@ export default function CodeBrowserPage() {
         onClick={() => navigate(`/repos/${owner}/${repo}/code/${item.path}`)}>
         <FileItemIcon filename={item.name} isDir={false} size="w-3.5 h-3.5 mr-2" />
         {i18n.t('查看文件')}</ContextMenuItem>
-      {!isImageFile(item.name) && (
+      {!getPreviewMedia(item.name) && !isKnownBinaryFile(item.name) && (
         <ContextMenuItem className="text-foreground cursor-pointer text-sm"
           onClick={() => navigate(`/repos/${owner}/${repo}/code/${item.path}`)}>
           <Pencil className="w-3.5 h-3.5 mr-2" />{i18n.t('编辑文件')}</ContextMenuItem>
@@ -1843,46 +1851,7 @@ export default function CodeBrowserPage() {
           </div>
         ) : currentFile ? (
           <div>
-            {currentIsImage && fileBase64 ? (
-              <div>
-                <div className="flex items-center justify-between px-4 py-3 border-b border-border bg-secondary/30">
-                  <div className="flex items-center gap-2">
-                    <FileItemIcon filename={currentFile.name} isDir={false} size="w-4 h-4" />
-                    <span className="text-sm font-mono text-foreground">{currentFile.name}</span>
-                    <span className="text-xs text-muted-foreground">{formatFileSize(currentFile.size)}</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Badge variant="outline" className="text-xs border-border text-muted-foreground px-1.5 py-0 h-4 flex items-center gap-1">
-                      <ImageIcon className="w-3 h-3" />{i18n.t('图片预览')}</Badge>
-                    {currentFile.download_url && (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="text-muted-foreground hover:bg-secondary h-8"
-                        onClick={async () => {
-                          try {
-                            await downloadCodeFile(currentFile.download_url!, currentFile.name, token ?? '');
-                          } catch {
-                            toast.error(i18n.t('下载失败，请检查网络或权限'));
-                          }
-                        }}
-                      >
-                        <Download className="w-3.5 h-3.5 mr-1" />{i18n.t('下载')}</Button>
-                    )}
-                  </div>
-                </div>
-                <div className="p-6 flex flex-col items-center gap-4">
-                  <img
-                    src={base64ToDataUri(fileBase64, currentFile.name)}
-                    alt={currentFile.name}
-                    className="max-w-full max-h-[60vh] object-contain rounded-lg border border-border shadow-md"
-                  />
-                  <p className="text-xs text-muted-foreground">
-                    {currentFile.name} · {formatFileSize(currentFile.size)}
-                  </p>
-                </div>
-              </div>
-            ) : (
+            {actionMode === 'edit' ? (
               <div className="flex md:hidden flex-col items-center justify-center py-16 gap-4">
                 <div className="flex items-center gap-3 text-muted-foreground">
                   <FileEdit className="w-6 h-6 text-primary animate-pulse" />
@@ -1894,7 +1863,29 @@ export default function CodeBrowserPage() {
                 </div>
                 <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
               </div>
+            ) : (
+              <RepoFilePreview
+                key={`${owner}/${repo}:${currentBranch}:${currentFile.path}:${currentFile.sha}`}
+                file={currentFile}
+                owner={owner!}
+                repo={repo!}
+                branch={currentBranch}
+                token={token ?? ''}
+                source={fileContent}
+                message={fileLoadError ? i18n.t('加载文件内容失败') : previewMessage}
+                onRetry={fileLoadError ? () => void loadContents() : undefined}
+                onDownload={() => {
+                  if (!currentFile.download_url) return;
+                  void downloadCodeFile(currentFile.download_url, currentFile.name, token ?? '')
+                    .catch(() => toast.error(i18n.t('下载失败，请检查网络或权限')));
+                }}
+              />
             )}
+          </div>
+        ) : fileLoadError ? (
+          <div className="space-y-3 py-12 text-center">
+            <p className="text-sm text-muted-foreground">{i18n.t('加载文件内容失败')}</p>
+            <Button variant="outline" size="sm" onClick={() => void loadContents()}>{i18n.t('重试')}</Button>
           </div>
         ) : (
           <div className="divide-y divide-border">
