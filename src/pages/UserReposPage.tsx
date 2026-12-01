@@ -15,25 +15,42 @@ import {
 import type { GitHubRepo, GitHubUser } from '@/types/types';
 import { ssGet, ssSet, ssRemove } from '@/lib/storage';
 import { saveListScroll, clearListScroll, readListScroll } from '@/lib/scrollRestore';
+import { pageCache } from '@/lib/page-cache';
 import i18n from '@/i18n';
 import PullToRefresh from '@/components/common/PullToRefresh';
+
+interface UserReposCache {
+  repos: GitHubRepo[];
+  hasMore: boolean;
+  page?: number;
+  user: GitHubUser | null;
+  isFollowing: boolean;
+}
 
 export default function UserReposPage() {
   const { login } = useParams<{ login: string }>();
   const navigate = useNavigate();
-  const [user, setUser] = useState<GitHubUser | null>(null);
-  const [repos, setRepos] = useState<GitHubRepo[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [hasMore, setHasMore] = useState(false);
-  const [page, setPage] = useState(1);
-  const [error, setError] = useState('');
-  const [isFollowing, setIsFollowing] = useState(false);
-  const [followingLoading, setFollowingLoading] = useState(false);
-
   const USER_REPOS_SCROLL_KEY = `user-repos:scroll:${login}`;
   const USER_REPOS_RETURNING_KEY = 'user_repos_is_returning';
+  const cacheKey = `user-repos:${login}`;
   const restoredRef = useRef(false);
+
+  const returning = ssGet(USER_REPOS_RETURNING_KEY) === '1';
+  // 从详情页返回时，首帧直接读缓存快照填充，避免先亮骨架再被真实卡片替换造成跳闪
+  const [bootCache] = useState<UserReposCache | null>(() =>
+    pageCache.get<UserReposCache>(cacheKey, { allowExpired: returning }),
+  );
+
+  const [user, setUser] = useState<GitHubUser | null>(bootCache?.user ?? null);
+  const [repos, setRepos] = useState<GitHubRepo[]>(bootCache?.repos ?? []);
+  const [loading, setLoading] = useState(bootCache == null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(bootCache?.hasMore ?? false);
+  const [page, setPage] = useState(bootCache?.page ?? 1);
+  const [error, setError] = useState('');
+  const [isFollowing, setIsFollowing] = useState(bootCache?.isFollowing ?? false);
+  const [followingLoading, setFollowingLoading] = useState(false);
+  const reposRef = useRef<GitHubRepo[]>(bootCache?.repos ?? []);
 
   const loadUser = useCallback(async () => {
     if (!login) return;
@@ -42,28 +59,57 @@ export default function UserReposPage() {
       setUser(u);
       const following = await checkIsFollowing(login);
       setIsFollowing(following);
+      pageCache.set(cacheKey, {
+        ...(pageCache.get<UserReposCache>(cacheKey) ?? {}),
+        user: u,
+        isFollowing: following,
+      });
     } catch {
     }
-  }, [login]);
+  }, [login, cacheKey]);
 
-  const loadRepos = useCallback(async (p = 1, append = false) => {
+  const loadRepos = useCallback(async (p = 1, append = false, force = false) => {
     if (!login) return;
+    if (force) pageCache.invalidate(`user-repos:${login}:`);
     if (p === 1) setLoading(true);
     else setLoadingMore(true);
     setError('');
+
+    const ret = ssGet(USER_REPOS_RETURNING_KEY) === '1';
+    if (p === 1 && !append && !force) {
+      const cached = pageCache.get<UserReposCache>(cacheKey, { allowExpired: ret });
+      if (cached) {
+        reposRef.current = cached.repos;
+        setRepos(cached.repos);
+        setHasMore(cached.hasMore);
+        setPage(cached.page ?? 1);
+        setUser((prev) => prev ?? cached.user);
+        setIsFollowing((prev) => prev || cached.isFollowing);
+        setLoading(false);
+        return;
+      }
+    }
+
     try {
       const res = await getReposByLogin(login, { per_page: 100, page: p });
-      if (append) setRepos((prev) => [...prev, ...res.data]);
-      else setRepos(res.data);
+      const merged = append ? [...reposRef.current, ...res.data] : res.data;
+      reposRef.current = merged;
+      setRepos(merged);
       setHasMore(res.hasNextPage);
       setPage(p);
+      pageCache.set(cacheKey, {
+        ...(pageCache.get<UserReposCache>(cacheKey) ?? {}),
+        repos: merged,
+        hasMore: res.hasNextPage,
+        page: p,
+      });
     } catch (e) {
       setError(e instanceof Error ? e.message : i18n.t('加载失败'));
     } finally {
       setLoading(false);
       setLoadingMore(false);
     }
-  }, [login]);
+  }, [login, cacheKey]);
 
   const handleToggleFollow = async () => {
     if (!login || followingLoading) return;
@@ -126,7 +172,7 @@ export default function UserReposPage() {
   }, [loading, repos.length, USER_REPOS_SCROLL_KEY]);
 
   return (
-    <PullToRefresh onRefresh={async () => { await Promise.all([loadUser(), loadRepos(1, false)]); }}>
+    <PullToRefresh onRefresh={async () => { await Promise.all([loadUser(), loadRepos(1, false, true)]); }}>
     <div className="p-4 md:p-6 space-y-4 max-w-3xl mx-auto">
       <div className="flex items-center gap-2 text-sm text-muted-foreground flex-wrap">
         <button type="button" className="hover:text-accent" onClick={() => navigate('/')}>{i18n.t('首页')}</button>
@@ -209,7 +255,7 @@ export default function UserReposPage() {
         <div className="text-center py-12 text-destructive border border-border rounded-lg bg-card">
           <AlertCircle className="w-10 h-10 mx-auto mb-3" />
           <p>{error}</p>
-          <Button variant="ghost" size="sm" className="mt-3 border border-border text-muted-foreground hover:bg-secondary h-9" onClick={() => loadRepos(1)}>
+          <Button variant="ghost" size="sm" className="mt-3 border border-border text-muted-foreground hover:bg-secondary h-9" onClick={() => loadRepos(1, false, true)}>
             {i18n.t('重试')}
           </Button>
         </div>
