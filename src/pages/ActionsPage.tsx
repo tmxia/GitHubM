@@ -923,7 +923,7 @@ export default function ActionsPage() {
   const pendingRunDeletion = useRef(false);
   const canDeleteRuns = canManageGHCR;
 
-  const prefetchRef = useRef<Map<number, Promise<{ branches: string[]; inputs: WorkflowInput[] }>>>(new Map());
+  const prefetchRef = useRef<Map<number, Promise<{ branches: string[]; inputs: WorkflowInput[]; defaultBranch: string }>>>(new Map());
 
   const prefetchTriggerData = useCallback((wf: GitHubWorkflow) => {
     if (!owner || !repo) return;
@@ -932,7 +932,7 @@ export default function ActionsPage() {
       const [branchesResult, fileResult, repoInfoResult] = await Promise.allSettled([
         getBranches(owner, repo, 1),
         getFileContent(owner, repo, wf.path),
-        getRepo(owner, repo, { fresh: true }),
+        getRepo(owner, repo), // 默认分支会话内极少变化，走缓存 + 单飞去重，避免强制新鲜往返
       ]);
       const defaultB = repoInfoResult.status === 'fulfilled' && repoInfoResult.value?.default_branch
         ? repoInfoResult.value.default_branch
@@ -947,7 +947,7 @@ export default function ActionsPage() {
         const content = fileData?.content ? decodeBase64Content(fileData.content) : '';
         inputs = parseWorkflowInputs(content);
       }
-      return { branches: names, inputs };
+      return { branches: names, inputs, defaultBranch: defaultB };
     })();
     prefetchRef.current.set(wf.id, promise);
 
@@ -996,10 +996,8 @@ export default function ActionsPage() {
     if (prefetched) {
       setLoadingBranches(true);
       setLoadingInputs(true);
-      const { branches: names, inputs } = await prefetched;
+      const { branches: names, inputs, defaultBranch: defaultB } = await prefetched;
 
-      const repoInfo = await getRepo(owner, repo, { fresh: true }).catch(() => null);
-      const defaultB = repoInfo?.default_branch || 'main';
       const finalBranches = [defaultB, ...names.filter(n => n !== defaultB)];
 
       setBranches(finalBranches);
@@ -1025,7 +1023,7 @@ export default function ActionsPage() {
     const [branchesResult, fileResult, repoInfoResult] = await Promise.allSettled([
       getBranches(owner, repo, 1),
       getFileContent(owner, repo, wf.path),
-      getRepo(owner, repo, { fresh: true }), // 强制新鲜拉取主分支
+      getRepo(owner, repo),
     ]);
 
     const defaultB = repoInfoResult.status === 'fulfilled' && repoInfoResult.value?.default_branch
