@@ -1,6 +1,6 @@
 
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useNowTick } from '@/hooks/use-now-tick';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { useRepoPermissions } from '@/hooks/use-repo-permissions';
@@ -41,6 +41,8 @@ import type { GitHubCommit, GitHubBranch } from '@/types/types';
 import { UserLink } from '@/components/common/UserLink';
 import { toast } from 'sonner';
 import { pageCache } from '@/lib/page-cache';
+import { ssGet, ssSet, ssRemove } from '@/lib/storage';
+import { saveListScroll, clearListScroll, readListScroll } from '@/lib/scrollRestore';
 import i18n from "@/i18n";
 
 export default function CommitsPage() {
@@ -62,6 +64,10 @@ export default function CommitsPage() {
   const [actionBusy, setActionBusy] = useState(false);
   // 相对时间定时重算，避免停留在进入页面那一刻的文案。
   useNowTick();
+
+  const COMMITS_SCROLL_KEY = `commits:scroll:${owner}/${repo}:${selectedBranch}:${pathFilter}`;
+  const COMMITS_RETURNING_KEY = 'commits_is_returning';
+  const restoredRef = useRef(false);
 
   useEffect(() => {
     if (!owner || !repo) return;
@@ -134,8 +140,47 @@ export default function CommitsPage() {
     if (selectedBranch) loadCommits(1);
   }, [loadCommits, selectedBranch]);
 
+  useEffect(() => {
+    if (loading || commits.length === 0 || restoredRef.current) return;
+    restoredRef.current = true;
+
+    const isReturning = ssGet(COMMITS_RETURNING_KEY) === '1';
+    if (!isReturning) {
+      window.scrollTo(0, 0);
+      clearListScroll(COMMITS_SCROLL_KEY);
+      return;
+    }
+
+    ssRemove(COMMITS_RETURNING_KEY);
+    const y = readListScroll(COMMITS_SCROLL_KEY);
+    if (y <= 0) return;
+    let attempts = 0;
+    const tryScroll = () => {
+      window.scrollTo(0, y);
+      document.documentElement.scrollTop = y;
+      document.body.scrollTop = y;
+      const actual = window.scrollY || document.documentElement.scrollTop || document.body.scrollTop || 0;
+      if (Math.abs(actual - y) <= 2 || attempts >= 120) {
+        clearListScroll(COMMITS_SCROLL_KEY);
+      } else {
+        attempts++;
+        setTimeout(tryScroll, 30);
+      }
+    };
+    // 等两帧布局回流后首次尝试，避免首帧高度不足被钳制；未到位再按 30ms 重试兜底
+    let frames = 0;
+    const rafRestore = () => {
+      frames++;
+      if (frames >= 2) tryScroll();
+      else requestAnimationFrame(rafRestore);
+    };
+    requestAnimationFrame(rafRestore);
+  }, [loading, commits.length]);
+
   const handleViewCommit = (sha: string) => {
     if (!owner || !repo) return;
+    ssSet(COMMITS_RETURNING_KEY, '1');
+    saveListScroll(COMMITS_SCROLL_KEY);
     navigate(`/repos/${owner}/${repo}/commits/${sha}`);
   };
 
@@ -185,6 +230,8 @@ export default function CommitsPage() {
           value={selectedBranch}
           onValueChange={(value) => {
             setSelectedBranch(value);
+            window.scrollTo(0, 0);
+            clearListScroll(COMMITS_SCROLL_KEY);
             const next = new URLSearchParams(searchParams);
             next.set('branch', value);
             setSearchParams(next, { replace: true });
