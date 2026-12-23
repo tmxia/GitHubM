@@ -189,6 +189,16 @@ class MainActivity : AppCompatActivity() {
     )
     private var pendingCompileNotif: PendingNotification? = null
 
+    /** 手动上传产物到 Release 的分块上传会话（前端 Base64 分块 → 临时文件 → 原生上传） */
+    private data class ReleaseUpload(
+        val file: java.io.File,
+        val fileName: String,
+        val mimeType: String,
+        val output: java.io.OutputStream,
+    )
+
+    private val releaseUploads = mutableMapOf<String, ReleaseUpload>()
+
     // ── JS 桥接口 ───────────────────────────────────────────────────
     inner class WebAppBridge {
 
@@ -229,6 +239,77 @@ class MainActivity : AppCompatActivity() {
             } catch (e: Exception) {
                 ""
             }
+        }
+
+        /**
+         * 手动上传产物到 Release：前端把本地文件按 Base64 分块传入，原生层落盘后上传到 uploads.github.com。
+         * 浏览器（含 WebView）无法直传 uploads.github.com（该域不支持 CORS 预检），因此由原生层完成。
+         */
+        @JavascriptInterface
+        fun startReleaseUpload(fileName: String, mimeType: String): String = synchronized(releaseUploads) {
+            runCatching {
+                val id = java.util.UUID.randomUUID().toString()
+                val file = java.io.File.createTempFile("release-upload-", ".bin", cacheDir)
+                releaseUploads[id] = ReleaseUpload(file, fileName, mimeType, file.outputStream().buffered())
+                id
+            }.getOrElse { "error:" + (it.message ?: "无法创建上传文件") }
+        }
+
+        @JavascriptInterface
+        fun appendReleaseUpload(id: String, base64: String): String = synchronized(releaseUploads) {
+            val upload = releaseUploads[id] ?: return@synchronized "上传已取消"
+            runCatching {
+                require(base64.length <= 350_000) { "上传数据块过大" }
+                upload.output.write(Base64.decode(base64, Base64.DEFAULT))
+                ""
+            }.getOrElse { it.message ?: "写入上传文件失败" }
+        }
+
+        @JavascriptInterface
+        fun cancelReleaseUpload(id: String) {
+            val upload = synchronized(releaseUploads) { releaseUploads.remove(id) } ?: return
+            runCatching { upload.output.close() }
+            runCatching { upload.file.delete() }
+        }
+
+        @JavascriptInterface
+        fun finishReleaseUpload(id: String, uploadUrl: String, token: String) {
+            val upload = synchronized(releaseUploads) { releaseUploads.remove(id) } ?: return
+            val closed = runCatching { upload.output.close() }.isSuccess
+            if (!closed) {
+                runCatching { upload.file.delete() }
+                emitReleaseUploadResult(false, "写入上传文件失败", upload.fileName)
+                return
+            }
+            lifecycleScope.launch {
+                val result = ReleasePublisher.publishFile(uploadUrl, upload.fileName, upload.mimeType, upload.file, token)
+                runCatching { upload.file.delete() }
+                withContext(Dispatchers.Main) { emitReleaseUploadResult(result) }
+            }
+        }
+
+        private fun emitReleaseUploadResult(result: ReleasePublisher.Result) {
+            runOnUiThread {
+                val detail = org.json.JSONObject().apply {
+                    put("success", result.success)
+                    put("message", result.message)
+                    put("assetName", result.assetName)
+                    put("browserDownloadUrl", result.browserDownloadUrl)
+                }.toString()
+                webView.evaluateJavascript(
+                    "window.dispatchEvent(new CustomEvent('releaseUploadResult', { detail: $detail }));",
+                    null,
+                )
+                Toast.makeText(
+                    this@MainActivity,
+                    if (result.success) "已上传到 Release" else "上传失败：${result.message}",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
+
+        private fun emitReleaseUploadResult(success: Boolean, message: String, assetName: String) {
+            emitReleaseUploadResult(ReleasePublisher.Result(success, message, assetName))
         }
 
         @JavascriptInterface

@@ -59,6 +59,13 @@ import {
   clearApiCache,
 } from '@/services/github';
 import { pageCache } from '@/lib/page-cache';
+import {
+  RELEASE_UPLOAD_RESULT_EVENT,
+  buildReleaseAssetUploadUrl,
+  getReleaseUploadBridge,
+  uploadLocalFileToRelease,
+  type ReleaseUploadResultDetail,
+} from '@/lib/releaseUpload';
 import { logDebug } from '@/lib/debugLog';
 import { toast } from 'sonner';
 import i18n from "@/i18n";
@@ -540,12 +547,29 @@ export default function ArtifactsPage() {
       });
       toast.success(i18n.t('Release 已创建'));
 
+      // uploads.github.com 不支持 CORS：Android 端走原生分块上传，Web 端保持原有直传
+      const bridge = getReleaseUploadBridge();
+      const token = bridge ? getToken() : null;
+      if (bridge && !token) toast.error(i18n.t('请先登录后再上传'));
+
       for (const f of newFiles) {
         setUploadProgress({ name: f.name, loaded: 0, total: f.size });
         try {
-          await uploadReleaseAsset(owner, repo, release.id, f, (loaded, total) => {
-            setUploadProgress({ name: f.name, loaded, total });
-          });
+          if (bridge && token) {
+            await uploadLocalFileToRelease({
+              bridge,
+              file: f,
+              token,
+              uploadUrl: buildReleaseAssetUploadUrl(owner, repo, release.id, f.name),
+              onProgress: (ratio) => {
+                setUploadProgress({ name: f.name, loaded: Math.round(ratio * f.size), total: f.size });
+              },
+            });
+          } else {
+            await uploadReleaseAsset(owner, repo, release.id, f, (loaded, total) => {
+              setUploadProgress({ name: f.name, loaded, total });
+            });
+          }
         } catch (e) {
           toast.error(`${f.name}: ${e instanceof Error ? e.message : '上传失败'}`);
         }
@@ -561,6 +585,23 @@ export default function ArtifactsPage() {
       setPublishing(false);
     }
   };
+
+  // 原生分块上传在落盘结束后才真正 POST 到 GitHub，结果通过事件回传
+  useEffect(() => {
+    const handleResult = (event: Event) => {
+      const detail = (event as CustomEvent<ReleaseUploadResultDetail>).detail;
+      if (!detail) return;
+      if (detail.success) {
+        toast.success(`${i18n.t('已上传到 Release：')}${detail.assetName}`);
+        if (owner && repo) clearApiCache();
+        loadReleases(1, false, true);
+      } else {
+        toast.error(`${i18n.t('上传失败：')}${detail.message}`);
+      }
+    };
+    window.addEventListener(RELEASE_UPLOAD_RESULT_EVENT, handleResult);
+    return () => window.removeEventListener(RELEASE_UPLOAD_RESULT_EVENT, handleResult);
+  }, [loadReleases, owner, repo]);
 
   useEffect(() => {
 
