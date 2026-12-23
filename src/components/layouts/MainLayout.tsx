@@ -1,6 +1,7 @@
 
 import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { preloadRoute } from '@/routes';
 import {
   Home,
   BookOpen,
@@ -221,6 +222,9 @@ function SidebarNav({
                 <Link
                   to={item.path}
                   onClick={onClose}
+                  onPointerEnter={() => preloadRoute(item.path)}
+                  onTouchStart={() => preloadRoute(item.path)}
+                  onFocus={() => preloadRoute(item.path)}
                   className={cn(
                     'flex items-center justify-center w-full h-9 rounded-lg transition-colors',
                     isActive
@@ -238,6 +242,9 @@ function SidebarNav({
               key={item.path}
               to={item.path}
               onClick={onClose}
+              onPointerEnter={() => preloadRoute(item.path)}
+              onTouchStart={() => preloadRoute(item.path)}
+              onFocus={() => preloadRoute(item.path)}
               className={cn(
                 'flex items-center gap-3 px-3 py-2 rounded-lg text-sm transition-colors',
                 isActive
@@ -346,6 +353,18 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
   const location = useLocation();
   const navigate = useNavigate();
   const [hasUnreadNotifications, setHasUnreadNotifications] = useState(false);
+
+  // 侧边栏目标页的 chunk 在首屏之后错峰预热，切页时不再触发 Suspense 兜底
+  useEffect(() => {
+    let cancelled = false;
+    const timers = navItems.map((item, index) => window.setTimeout(() => {
+      if (!cancelled) preloadRoute(item.path);
+    }, 1200 + index * 200));
+    return () => {
+      cancelled = true;
+      timers.forEach((timer) => window.clearTimeout(timer));
+    };
+  }, []);
 
   const targetLang = useTranslationStore(state => state.targetLang);
   const setTargetLang = useTranslationStore(state => state.setTargetLang);
@@ -577,7 +596,7 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
           </div>
         </header>
 
-        <main className={`flex-1 overflow-x-hidden ${typeof window !== 'undefined' && !!(window as unknown as { AndroidBridge?: unknown }).AndroidBridge ? '' : 'pb-16'} lg:pb-0`}>
+        <main className={`flex-1 overflow-x-hidden bg-background ${typeof window !== 'undefined' && !!(window as unknown as { AndroidBridge?: unknown }).AndroidBridge ? '' : 'pb-16'} lg:pb-0`}>
           {children}
         </main>
       </div>

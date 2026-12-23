@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import { useLocation, useNavigationType } from 'react-router-dom';
 
 export default function RouteScrollManager() {
@@ -8,7 +8,8 @@ export default function RouteScrollManager() {
 
   const scrollPositions = useRef<Map<string, number>>(new Map());
 
-  useEffect(() => {
+  // 放在布局阶段：新页面在首次绘制前就复位到顶部，不会先按上一页的滚动位置闪一帧
+  useLayoutEffect(() => {
 
     if (navType === 'POP') {
       const saved = scrollPositions.current.get(key);

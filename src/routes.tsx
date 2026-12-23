@@ -1,50 +1,61 @@
-import { lazy, type ReactNode } from 'react';
+import { lazy, type ComponentType, type ReactNode } from 'react';
 import { Navigate, useParams } from 'react-router-dom';
-const LoginPage = lazy(() => import('./pages/LoginPage'));
-const DashboardPage = lazy(() => import('./pages/DashboardPage'));
-const ReposPage = lazy(() => import('./pages/ReposPage'));
-const RepoDetailPage = lazy(() => import('./pages/RepoDetailPage'));
-const IssuesPage = lazy(() => import('./pages/IssuesPage'));
-const NewIssuePage = lazy(() => import('./pages/NewIssuePage'));
-const IssueDetailPage = lazy(() => import('./pages/IssueDetailPage'));
-const PullsPage = lazy(() => import('./pages/PullsPage'));
-const NewPullPage = lazy(() => import('./pages/NewPullPage'));
-const PullDetailPage = lazy(() => import('./pages/PullDetailPage'));
-const CodeBrowserPage = lazy(() => import('./pages/CodeBrowserPage'));
-const CommitsPage = lazy(() => import('./pages/CommitsPage'));
-const BranchesPage = lazy(() => import('./pages/BranchesPage'));
-const CollaboratorsPage = lazy(() => import('./pages/CollaboratorsPage'));
-const NotificationsPage = lazy(() => import('./pages/NotificationsPage'));
-const SearchPage = lazy(() => import('./pages/SearchPage'));
-const SettingsPage = lazy(() => import('./pages/SettingsPage'));
-const ActivityPage = lazy(() => import('./pages/ActivityPage'));
-const ActionsPage = lazy(() => import('./pages/ActionsPage'));
-const GistsPage = lazy(() => import('./pages/GistsPage'));
-const GistDetailPage = lazy(() => import('./pages/GistDetailPage'));
-const PackagesPage = lazy(() => import('./pages/PackagesPage'));
-const ProjectsPage = lazy(() => import('./pages/ProjectsPage'));
-const DiscussionsPage = lazy(() => import('./pages/DiscussionsPage'));
-const WikiPage = lazy(() => import('./pages/WikiPage'));
-const AccountsPage = lazy(() => import('./pages/AccountsPage'));
-const ExportPage = lazy(() => import('./pages/ExportPage'));
-const UploadPage = lazy(() => import('./pages/UploadPage'));
-const PagesDeployPage = lazy(() => import('./pages/PagesDeployPage'));
-const ArtifactsPage = lazy(() => import('./pages/ArtifactsPage'));
-const GraphQLPlaygroundPage = lazy(() => import('./pages/GraphQLPlaygroundPage'));
-const FollowListPage = lazy(() => import('./pages/FollowListPage'));
-const StarredPage = lazy(() => import('./pages/StarredPage'));
-const RepoForksPage = lazy(() => import('./pages/RepoForksPage'));
-const RepoDeployKeysPage = lazy(() => import('./pages/RepoDeployKeysPage'));
-const RepoActionsSettingsPage = lazy(() => import('./pages/RepoActionsSettingsPage'));
-const RepoSecretsVariablesPage = lazy(() => import('./pages/RepoSecretsVariablesPage'));
-const RepoSettingsPage = lazy(() => import('./pages/RepoSettingsPage'));
-const UserReposPage = lazy(() => import('./pages/UserReposPage'));
-const StargazersPage = lazy(() => import('./pages/StargazersPage'));
-const PrDiffPage = lazy(() => import('./pages/PrDiffPage'));
-const AiAssistantV2Page = lazy(() => import('@/pages/AiAssistantV2Page'));
-const AiSettingsPage = lazy(() => import('@/pages/AiSettingsPage'));
-const MorePage = lazy(() => import('./pages/MorePage'));
-const TasksPage = lazy(() => import('./pages/TasksPage'));
+
+// 页面懒加载注册表：既做代码分割，也支持按路径预热 chunk，
+// 避免首次切页时 Suspense 兜底把内容区整块换成骨架。
+const lazyFactories = new WeakMap<object, () => Promise<unknown>>();
+
+function lazyPage(factory: () => Promise<{ default: ComponentType<Record<string, unknown>> }>) {
+  const Component = lazy(factory);
+  lazyFactories.set(Component as unknown as object, factory);
+  return Component;
+}
+
+const LoginPage = lazyPage(() => import('./pages/LoginPage'));
+const DashboardPage = lazyPage(() => import('./pages/DashboardPage'));
+const ReposPage = lazyPage(() => import('./pages/ReposPage'));
+const RepoDetailPage = lazyPage(() => import('./pages/RepoDetailPage'));
+const IssuesPage = lazyPage(() => import('./pages/IssuesPage'));
+const NewIssuePage = lazyPage(() => import('./pages/NewIssuePage'));
+const IssueDetailPage = lazyPage(() => import('./pages/IssueDetailPage'));
+const PullsPage = lazyPage(() => import('./pages/PullsPage'));
+const NewPullPage = lazyPage(() => import('./pages/NewPullPage'));
+const PullDetailPage = lazyPage(() => import('./pages/PullDetailPage'));
+const CodeBrowserPage = lazyPage(() => import('./pages/CodeBrowserPage'));
+const CommitsPage = lazyPage(() => import('./pages/CommitsPage'));
+const BranchesPage = lazyPage(() => import('./pages/BranchesPage'));
+const CollaboratorsPage = lazyPage(() => import('./pages/CollaboratorsPage'));
+const NotificationsPage = lazyPage(() => import('./pages/NotificationsPage'));
+const SearchPage = lazyPage(() => import('./pages/SearchPage'));
+const SettingsPage = lazyPage(() => import('./pages/SettingsPage'));
+const ActivityPage = lazyPage(() => import('./pages/ActivityPage'));
+const ActionsPage = lazyPage(() => import('./pages/ActionsPage'));
+const GistsPage = lazyPage(() => import('./pages/GistsPage'));
+const GistDetailPage = lazyPage(() => import('./pages/GistDetailPage'));
+const PackagesPage = lazyPage(() => import('./pages/PackagesPage'));
+const ProjectsPage = lazyPage(() => import('./pages/ProjectsPage'));
+const DiscussionsPage = lazyPage(() => import('./pages/DiscussionsPage'));
+const WikiPage = lazyPage(() => import('./pages/WikiPage'));
+const AccountsPage = lazyPage(() => import('./pages/AccountsPage'));
+const ExportPage = lazyPage(() => import('./pages/ExportPage'));
+const UploadPage = lazyPage(() => import('./pages/UploadPage'));
+const PagesDeployPage = lazyPage(() => import('./pages/PagesDeployPage'));
+const ArtifactsPage = lazyPage(() => import('./pages/ArtifactsPage'));
+const GraphQLPlaygroundPage = lazyPage(() => import('./pages/GraphQLPlaygroundPage'));
+const FollowListPage = lazyPage(() => import('./pages/FollowListPage'));
+const StarredPage = lazyPage(() => import('./pages/StarredPage'));
+const RepoForksPage = lazyPage(() => import('./pages/RepoForksPage'));
+const RepoDeployKeysPage = lazyPage(() => import('./pages/RepoDeployKeysPage'));
+const RepoActionsSettingsPage = lazyPage(() => import('./pages/RepoActionsSettingsPage'));
+const RepoSecretsVariablesPage = lazyPage(() => import('./pages/RepoSecretsVariablesPage'));
+const RepoSettingsPage = lazyPage(() => import('./pages/RepoSettingsPage'));
+const UserReposPage = lazyPage(() => import('./pages/UserReposPage'));
+const StargazersPage = lazyPage(() => import('./pages/StargazersPage'));
+const PrDiffPage = lazyPage(() => import('./pages/PrDiffPage'));
+const AiAssistantV2Page = lazyPage(() => import('@/pages/AiAssistantV2Page'));
+const AiSettingsPage = lazyPage(() => import('@/pages/AiSettingsPage'));
+const MorePage = lazyPage(() => import('./pages/MorePage'));
+const TasksPage = lazyPage(() => import('./pages/TasksPage'));
 import i18n from "@/i18n";
 import { AI_ENABLED } from "@/config/features";
 
@@ -111,3 +122,15 @@ export const routes: RouteConfig[] = [
   { name: i18n.t('后台任务'), path: '/tasks', element: <TasksPage /> },
   { name: '全部功能', path: '/more', element: <MorePage /> },
 ];
+
+/**
+ * 按路由路径预热页面 chunk（仅对懒加载页面生效）。
+ * 侧边栏 hover / touch 与空闲预热都用它，切页时不再等网络。
+ */
+export function preloadRoute(path: string): void {
+  const route = routes.find((item) => item.path === path);
+  const element = route?.element as { type?: unknown } | undefined;
+  const factory = element?.type ? lazyFactories.get(element.type as object) : undefined;
+  if (!factory) return;
+  void factory().catch(() => undefined);
+}
