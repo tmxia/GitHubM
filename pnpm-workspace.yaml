@@ -9,5 +9,6 @@ minimumReleaseAgeExclude:
   - miaoda-sc-plugin
   - miaoda-react-devkit
 
+# vitest 4 要求 std-env ^4，原 3.8.0 覆盖会让 `pnpm test` 启动即崩
 overrides:
-  std-env: 3.8.0
+  std-env: 4.3.0

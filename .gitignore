@@ -57,3 +57,12 @@ package.json.[0-9]*
 *.jks
 keystore.b64
 keystore-backup/
+
+# ── 本地环境与临时工作区 ──────────────────────────────────────────
+# 环境变量（含服务端密钥，仅本地/CI Secrets 注入，不入库）
+.env
+.env.*
+!.env.example
+# 补丁留档、诊断副本、上游镜像等本地脚手架
+/ai-script-work/
+/.upstream-ref/
