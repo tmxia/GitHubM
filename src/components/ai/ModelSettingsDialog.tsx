@@ -134,7 +134,7 @@ const ModelSettingsDialog = memo(function ModelSettingsDialog({
     if (draft.api_key && draft.type !== 'wenxin') {
       saveProviderKey(draft.type, draft.api_key);
     }
-    onSave({ ...draft, agent_engine: 'langgraph' });
+    onSave(draft);
     onClose();
     toast.success(i18n.t('模型配置已保存'));
   };

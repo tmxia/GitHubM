@@ -43,7 +43,6 @@ export default defineConfig({
             // 核心修复：精准拦截 V2 页面，强制指向空壳组件，彻底切断依赖链
             { find: /^@\/pages\/AiAssistantV2Page$/, replacement: AI_STUB },
             { find: /^@\/pages\/AiSettingsPage$/, replacement: AI_STUB },
-            { find: /^@\/pages\/AiAssistantPage$/, replacement: AI_STUB },
             { find: /^@\/components\/ai\/AiSettingsSection$/, replacement: path.resolve(__dirname, "./src/components/ai/_AiSettingsStub.tsx") },
             // 防止漏网之鱼：Lite 版直接拦截所有 ai-v2 深层依赖
             { find: /^@\/ai-v2\/.*$/, replacement: AI_STUB },
@@ -81,7 +80,6 @@ export default defineConfig({
           if (dep.includes('editor-')) return false;
           if (dep.includes('markdown-')) return false;
           if (dep.includes('video-')) return false;
-          if (dep.includes('AiAssistantPage-')) return false;
           if (dep.includes('CodeBrowserPage-')) return false;
           if (dep.includes('radix-alert-dialog-')) return false;
           if (dep.includes('radix-context-menu-')) return false;
