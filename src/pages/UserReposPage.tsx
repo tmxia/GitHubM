@@ -14,7 +14,8 @@ import {
 } from '@/services/github';
 import type { GitHubRepo, GitHubUser } from '@/types/types';
 import { ssGet, ssSet, ssRemove } from '@/lib/storage';
-import { saveListScroll, clearListScroll, readListScroll } from '@/lib/scrollRestore';
+import { saveListScroll } from '@/lib/scrollRestore';
+import { useListScrollRestore } from '@/lib/useListScrollRestore';
 import { pageCache } from '@/lib/page-cache';
 import i18n from '@/i18n';
 import PullToRefresh from '@/components/common/PullToRefresh';
@@ -33,7 +34,6 @@ export default function UserReposPage() {
   const USER_REPOS_SCROLL_KEY = `user-repos:scroll:${login}`;
   const USER_REPOS_RETURNING_KEY = 'user_repos_is_returning';
   const cacheKey = `user-repos:${login}`;
-  const restoredRef = useRef(false);
 
   const returning = ssGet(USER_REPOS_RETURNING_KEY) === '1';
   // 从详情页返回时，首帧直接读缓存快照填充，避免先亮骨架再被真实卡片替换造成跳闪
@@ -134,42 +134,12 @@ export default function UserReposPage() {
     loadRepos(1);
   }, [loadUser, loadRepos]);
 
-  useEffect(() => {
-    if (loading || repos.length === 0 || restoredRef.current) return;
-    restoredRef.current = true;
-
-    const isReturning = ssGet(USER_REPOS_RETURNING_KEY) === '1';
-    if (!isReturning) {
-      window.scrollTo(0, 0);
-      clearListScroll(USER_REPOS_SCROLL_KEY);
-      return;
-    }
-
-    ssRemove(USER_REPOS_RETURNING_KEY);
-    const y = readListScroll(USER_REPOS_SCROLL_KEY);
-    if (y <= 0) return;
-    let attempts = 0;
-    const tryScroll = () => {
-      window.scrollTo(0, y);
-      document.documentElement.scrollTop = y;
-      document.body.scrollTop = y;
-      const actual = window.scrollY || document.documentElement.scrollTop || document.body.scrollTop || 0;
-      if (Math.abs(actual - y) <= 2 || attempts >= 120) {
-        clearListScroll(USER_REPOS_SCROLL_KEY);
-      } else {
-        attempts++;
-        setTimeout(tryScroll, 30);
-      }
-    };
-    // 等两帧布局回流后首次尝试，避免首帧高度不足被钳制；未到位再按 30ms 重试兜底
-    let frames = 0;
-    const rafRestore = () => {
-      frames++;
-      if (frames >= 2) tryScroll();
-      else requestAnimationFrame(rafRestore);
-    };
-    requestAnimationFrame(rafRestore);
-  }, [loading, repos.length, USER_REPOS_SCROLL_KEY]);
+  useListScrollRestore({
+    ready: !loading && repos.length > 0,
+    returningKey: USER_REPOS_RETURNING_KEY,
+    scrollKey: USER_REPOS_SCROLL_KEY,
+    deps: [loading, repos.length, USER_REPOS_SCROLL_KEY],
+  });
 
   return (
     <PullToRefresh onRefresh={async () => { await Promise.all([loadUser(), loadRepos(1, false, true)]); }}>

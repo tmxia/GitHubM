@@ -33,7 +33,8 @@ import { Badge } from '@/components/ui/badge';
 import { UserLink } from '@/components/common/UserLink';
 import RepoCard from '@/components/repo/RepoCard';
 import { pageCache } from '@/lib/page-cache';
-import { saveListScroll, clearListScroll, readListScroll } from '@/lib/scrollRestore';
+import { saveListScroll } from '@/lib/scrollRestore';
+import { useListScrollRestore } from '@/lib/useListScrollRestore';
 import {
   searchRepositories,
   searchIssues,
@@ -333,7 +334,6 @@ export default function SearchPage() {
 
   const SEARCH_SCROLL_KEY = `search:scroll:${searchType}:${currentPage}:${query.trim()}`;
   const SEARCH_RETURNING_KEY = 'search_is_returning';
-  const restoredRef = useRef(false);
 
   // 搜索历史
   const [history, setHistory]         = useState<string[]>(() => loadHistory());
@@ -463,42 +463,12 @@ export default function SearchPage() {
   }, [SEARCH_SCROLL_KEY]);
 
   // 返回搜索页时恢复到上次离开的滚动位置；非返回进入则复位顶部
-  useEffect(() => {
-    if (loading || !searched || restoredRef.current) return;
-    restoredRef.current = true;
-
-    const isReturning = ssGet(SEARCH_RETURNING_KEY) === '1';
-    if (!isReturning) {
-      window.scrollTo(0, 0);
-      clearListScroll(SEARCH_SCROLL_KEY);
-      return;
-    }
-
-    ssRemove(SEARCH_RETURNING_KEY);
-    const y = readListScroll(SEARCH_SCROLL_KEY);
-    if (y <= 0) return;
-    let attempts = 0;
-    const tryScroll = () => {
-      window.scrollTo(0, y);
-      document.documentElement.scrollTop = y;
-      document.body.scrollTop = y;
-      const actual = window.scrollY || document.documentElement.scrollTop || document.body.scrollTop || 0;
-      if (Math.abs(actual - y) <= 2 || attempts >= 120) {
-        clearListScroll(SEARCH_SCROLL_KEY);
-      } else {
-        attempts++;
-        setTimeout(tryScroll, 30);
-      }
-    };
-    // 等两帧布局回流后首次尝试，避免首帧高度不足被钳制；未到位再按 30ms 重试兜底
-    let frames = 0;
-    const rafRestore = () => {
-      frames++;
-      if (frames >= 2) tryScroll();
-      else requestAnimationFrame(rafRestore);
-    };
-    requestAnimationFrame(rafRestore);
-  }, [loading, searched, repos.length, issues.length, users.length, codeResults.length, SEARCH_SCROLL_KEY]);
+  useListScrollRestore({
+    ready: !loading && searched,
+    returningKey: SEARCH_RETURNING_KEY,
+    scrollKey: SEARCH_SCROLL_KEY,
+    deps: [loading, searched, repos.length, issues.length, users.length, codeResults.length, SEARCH_SCROLL_KEY],
+  });
 
   // ── 全局快捷键：/ 或 Ctrl+K 唤起搜索框 ──────────────────────────────
   useEffect(() => {

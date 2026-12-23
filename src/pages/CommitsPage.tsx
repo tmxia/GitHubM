@@ -42,7 +42,8 @@ import { UserLink } from '@/components/common/UserLink';
 import { toast } from 'sonner';
 import { pageCache } from '@/lib/page-cache';
 import { ssGet, ssSet, ssRemove } from '@/lib/storage';
-import { saveListScroll, clearListScroll, readListScroll } from '@/lib/scrollRestore';
+import { saveListScroll, clearListScroll } from '@/lib/scrollRestore';
+import { useListScrollRestore } from '@/lib/useListScrollRestore';
 import i18n from "@/i18n";
 
 export default function CommitsPage() {
@@ -67,7 +68,9 @@ export default function CommitsPage() {
 
   const COMMITS_SCROLL_KEY = `commits:scroll:${owner}/${repo}:${selectedBranch}:${pathFilter}`;
   const COMMITS_RETURNING_KEY = 'commits_is_returning';
-  const restoredRef = useRef(false);
+  // 离开时记录已加载到第几页：返回时按此回补深页，避免只重建第 1 页导致高度不足、位置被钳在底部
+  const COMMITS_PAGES_KEY = `commits:pages:${owner}/${repo}:${selectedBranch}:${pathFilter}`;
+  const pageRef = useRef(1);
 
   useEffect(() => {
     if (!owner || !repo) return;
@@ -98,8 +101,8 @@ export default function CommitsPage() {
     setSelectedBranch(preferred);
   }, [branchParam, branches, defaultBranch]);
 
-  const loadCommits = useCallback(async (pageNum = 1, append = false, force = false) => {
-    if (!owner || !repo || !selectedBranch) return;
+  const loadCommits = useCallback(async (pageNum = 1, append = false, force = false): Promise<number> => {
+    if (!owner || !repo || !selectedBranch) return 0;
     if (pageNum === 1) setLoading(true);
 
     const cacheKey = `commits:${owner}/${repo}:${selectedBranch}:${pathFilter}:p1`;
@@ -109,8 +112,9 @@ export default function CommitsPage() {
         setCommits(cached.commits);
         setHasNextPage(cached.hasNextPage);
         setPage(1);
+        pageRef.current = 1;
         setLoading(false);
-        return;
+        return cached.commits.length;
       }
     }
 
@@ -128,9 +132,12 @@ export default function CommitsPage() {
       }
       setHasNextPage(result.hasNextPage);
       setPage(pageNum);
+      pageRef.current = pageNum;
+      return result.data.length;
     } catch (err) {
       toast.error(i18n.t('加载提交历史失败'));
       console.error(err);
+      return 0;
     } finally {
       setLoading(false);
     }
@@ -140,46 +147,35 @@ export default function CommitsPage() {
     if (selectedBranch) loadCommits(1);
   }, [loadCommits, selectedBranch]);
 
-  useEffect(() => {
-    if (loading || commits.length === 0 || restoredRef.current) return;
-    restoredRef.current = true;
+  // 返回前先按离开时的页数把深页补回来，让文档高度够到目标位置再定位
+  const backfillForRestore = useCallback(async (y: number) => {
+    const target = parseInt(ssGet(COMMITS_PAGES_KEY) || '0', 10);
+    if (!Number.isFinite(target) || target <= 1) return;
 
-    const isReturning = ssGet(COMMITS_RETURNING_KEY) === '1';
-    if (!isReturning) {
-      window.scrollTo(0, 0);
-      clearListScroll(COMMITS_SCROLL_KEY);
-      return;
+    let guard = 0;
+    const nextFrame = () => new Promise<void>(r => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+
+    while (pageRef.current < target && guard < 20) {
+      if (document.documentElement.scrollHeight >= y + window.innerHeight) return;
+      const loaded = await loadCommits(pageRef.current + 1, true);
+      guard++;
+      if (!loaded) return; // 服务端已无更多提交，补到尽头即止
+      await nextFrame();   // 等一帧让新行进入布局，再判断高度
     }
+  }, [loadCommits, COMMITS_PAGES_KEY]);
 
-    ssRemove(COMMITS_RETURNING_KEY);
-    const y = readListScroll(COMMITS_SCROLL_KEY);
-    if (y <= 0) return;
-    let attempts = 0;
-    const tryScroll = () => {
-      window.scrollTo(0, y);
-      document.documentElement.scrollTop = y;
-      document.body.scrollTop = y;
-      const actual = window.scrollY || document.documentElement.scrollTop || document.body.scrollTop || 0;
-      if (Math.abs(actual - y) <= 2 || attempts >= 120) {
-        clearListScroll(COMMITS_SCROLL_KEY);
-      } else {
-        attempts++;
-        setTimeout(tryScroll, 30);
-      }
-    };
-    // 等两帧布局回流后首次尝试，避免首帧高度不足被钳制；未到位再按 30ms 重试兜底
-    let frames = 0;
-    const rafRestore = () => {
-      frames++;
-      if (frames >= 2) tryScroll();
-      else requestAnimationFrame(rafRestore);
-    };
-    requestAnimationFrame(rafRestore);
-  }, [loading, commits.length]);
+  useListScrollRestore({
+    ready: !loading && commits.length > 0,
+    returningKey: COMMITS_RETURNING_KEY,
+    scrollKey: COMMITS_SCROLL_KEY,
+    deps: [loading, commits.length],
+    onBeforeRestore: backfillForRestore,
+  });
 
   const handleViewCommit = (sha: string) => {
     if (!owner || !repo) return;
     ssSet(COMMITS_RETURNING_KEY, '1');
+    ssSet(COMMITS_PAGES_KEY, String(pageRef.current));
     saveListScroll(COMMITS_SCROLL_KEY);
     navigate(`/repos/${owner}/${repo}/commits/${sha}`);
   };
@@ -206,7 +202,7 @@ export default function CommitsPage() {
   };
 
   return (
-    <PullToRefresh onRefresh={() => loadCommits(1, false, true)}>
+    <PullToRefresh onRefresh={async () => { await loadCommits(1, false, true); }}>
       <div className="p-4 md:p-6 space-y-4 max-w-4xl mx-auto">
 
       <div className="flex items-center gap-2 text-sm text-muted-foreground flex-wrap">

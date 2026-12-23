@@ -41,7 +41,8 @@ import { toast } from 'sonner';
 import { pageCache } from '@/lib/page-cache';
 import { useAuth } from '@/contexts/AuthContext';
 import { prefetchRepoDetail } from '@/lib/repoPrefetch';
-import { saveListScroll, clearListScroll, readListScroll } from '@/lib/scrollRestore';
+import { saveListScroll } from '@/lib/scrollRestore';
+import { useListScrollRestore } from '@/lib/useListScrollRestore';
 import i18n from "@/i18n";
 import PullToRefresh from '@/components/common/PullToRefresh';
 import { withLoading } from '@/lib/loading';
@@ -132,45 +133,12 @@ export default function StarredPage() {
 
   useEffect(() => { loadStarred(1); }, [loadStarred]);
 
-  const restoredRef = useRef(false);
-  useEffect(() => {
-    if (loading || repos.length === 0 || restoredRef.current) return;
-    restoredRef.current = true;
-
-    const isReturning = ssGet('starred_is_returning') === '1';
-
-    if (!isReturning) {
-
-      window.scrollTo(0, 0);
-      clearListScroll(SCROLL_KEY);
-      return;
-    }
-
-    ssRemove('starred_is_returning');
-    const y = readListScroll(SCROLL_KEY);
-    if (y <= 0) return;
-    let attempts = 0;
-    const tryScroll = () => {
-      window.scrollTo(0, y);
-      document.documentElement.scrollTop = y;
-      document.body.scrollTop = y;
-      const actual = window.scrollY || document.documentElement.scrollTop || document.body.scrollTop || 0;
-      if (Math.abs(actual - y) <= 2 || attempts >= 120) {
-        clearListScroll(SCROLL_KEY);
-      } else {
-        attempts++;
-        setTimeout(tryScroll, 30);
-      }
-    };
-    // 等两帧布局回流后首次尝试，避免首帧高度不足被钳制；未到位再按 30ms 重试兜底
-    let frames = 0;
-    const rafRestore = () => {
-      frames++;
-      if (frames >= 2) tryScroll();
-      else requestAnimationFrame(rafRestore);
-    };
-    requestAnimationFrame(rafRestore);
-  }, [loading, repos.length]);
+  useListScrollRestore({
+    ready: !loading && repos.length > 0,
+    returningKey: 'starred_is_returning',
+    scrollKey: SCROLL_KEY,
+    deps: [loading, repos.length],
+  });
 
   const handleUnstar = async (repo: GitHubRepo) => {
     const [owner, name] = repo.full_name.split('/');

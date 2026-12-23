@@ -110,7 +110,8 @@ import type { GitHubRepo, RepoSortField, SortDirection } from '@/types/types';
 import { toast } from 'sonner';
 import { useDebounce } from '@/hooks/use-debounce';
 import { pageCache } from '@/lib/page-cache';
-import { saveListScroll, clearListScroll, readListScroll } from '@/lib/scrollRestore';
+import { saveListScroll } from '@/lib/scrollRestore';
+import { useListScrollRestore } from '@/lib/useListScrollRestore';
 import { prefetchRepoDetail } from '@/lib/repoPrefetch';
 import { copyToClipboard } from '@/lib/utils';
 import sealedbox from 'tweetnacl-sealedbox-js';
@@ -857,44 +858,12 @@ export default function ReposPage() {
     loadRepos(1, false);
   }, [loadRepos]);
 
-  const restoredRef = useRef(false);
-  useEffect(() => {
-    if (loading || repos.length === 0 || restoredRef.current) return;
-    restoredRef.current = true;
-
-    const isReturning = ssGet('repos_is_returning') === '1';
-
-    if (!isReturning) {
-      window.scrollTo(0, 0);
-      clearListScroll(REPOS_SCROLL_KEY);
-      return;
-    }
-
-    ssRemove('repos_is_returning');
-    const y = readListScroll(REPOS_SCROLL_KEY);
-    if (y <= 0) return;
-    let attempts = 0;
-    const tryScroll = () => {
-      window.scrollTo(0, y);
-      document.documentElement.scrollTop = y;
-      document.body.scrollTop = y;
-      const actual = window.scrollY || document.documentElement.scrollTop || document.body.scrollTop || 0;
-      if (Math.abs(actual - y) <= 2 || attempts >= 120) {
-        clearListScroll(REPOS_SCROLL_KEY);
-      } else {
-        attempts++;
-        setTimeout(tryScroll, 30);
-      }
-    };
-    // 等两帧布局回流后首次尝试，避免首帧高度不足被钳制；未到位再按 30ms 重试兜底
-    let frames = 0;
-    const rafRestore = () => {
-      frames++;
-      if (frames >= 2) tryScroll();
-      else requestAnimationFrame(rafRestore);
-    };
-    requestAnimationFrame(rafRestore);
-  }, [loading, repos.length]);
+  useListScrollRestore({
+    ready: !loading && repos.length > 0,
+    returningKey: 'repos_is_returning',
+    scrollKey: REPOS_SCROLL_KEY,
+    deps: [loading, repos.length],
+  });
 
   useEffect(() => {
     if (!createDialogOpen) return;
