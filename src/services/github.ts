@@ -98,13 +98,18 @@ export function setCached<T>(key: string, data: T, ttl?: number): void {
 }
 
 export function invalidateCache(urlPrefix: string): void {
+  // 缓存键里存的是完整 URL（含 BASE_URL），而调用方几乎都传 API 相对路径；
+  // 两边都归一到 path 再比，否则前缀永远匹配不上，失效静默空转。
+  const target = urlPrefix.startsWith(BASE_URL) ? urlPrefix.slice(BASE_URL.length) : urlPrefix;
+
   for (const key of apiCache.keys()) {
     const url = extractUrlFromCacheKey(key);
+    const path = url.startsWith(BASE_URL) ? url.slice(BASE_URL.length) : url;
 
     if (
-      url === urlPrefix ||
-      url.startsWith(urlPrefix + '?') ||
-      url.startsWith(urlPrefix + '/')
+      path === target ||
+      path.startsWith(target + '?') ||
+      path.startsWith(target + '/')
     ) {
       apiCache.delete(key);
     }
